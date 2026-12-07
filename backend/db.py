@@ -1,0 +1,348 @@
+"""
+Database abstraction layer for ProctorPulse.
+Supports local SQLite (quiz_platform.db) and cloud PostgreSQL (Neon / Supabase via DATABASE_URL).
+"""
+
+import os
+import sqlite3
+import threading
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "quiz_platform.db"
+DEFAULT_PIN = os.environ.get("INSTRUCTOR_PIN", "1234")
+
+DB_LOCK = threading.Lock()
+_CONN = None
+_DB_INITIALIZED = False
+
+
+def get_database_url() -> str:
+    return (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
+
+
+def is_postgres() -> bool:
+    url = get_database_url().lower()
+    return url.startswith("postgres://") or url.startswith("postgresql://")
+
+
+def sql_fmt(query: str) -> str:
+    """Convert SQLite '?' placeholders to PostgreSQL '%s' when using Postgres."""
+    if is_postgres():
+        return query.replace("?", "%s")
+    return query
+
+
+def _connect():
+    if is_postgres():
+        url = get_database_url()
+        if url.startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://"):]
+        try:
+            import psycopg2
+            import psycopg2.extras
+            conn = psycopg2.connect(url, cursor_factory=psycopg2.extras.RealDictCursor)
+            conn.autocommit = False
+            return conn
+        except ImportError:
+            import pg8000.dbapi
+            from urllib.parse import urlparse
+            u = urlparse(url)
+            conn = pg8000.dbapi.connect(
+                user=u.username,
+                password=u.password,
+                host=u.hostname,
+                port=u.port or 5432,
+                database=u.path.lstrip("/"),
+                ssl_context=True if "sslmode=require" in url or "neon.tech" in (u.hostname or "") or "supabase" in (u.hostname or "") else None,
+            )
+            return conn
+    else:
+        conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        return conn
+
+
+class DictCursorWrapper:
+    """Normalizes cursor fetch results to dicts across sqlite3, psycopg2, and pg8000."""
+
+    def __init__(self, raw_cur, pg: bool):
+        self._cur = raw_cur
+        self._pg = pg
+
+    def execute(self, query: str, params=()):
+        q = sql_fmt(query) if self._pg else query
+        self._cur.execute(q, params)
+        return self
+
+    def executescript(self, script: str):
+        if self._pg:
+            for stmt in script.split(";"):
+                s = stmt.strip()
+                if s:
+                    self._cur.execute(s)
+        else:
+            self._cur.executescript(script)
+        return self
+
+    def _to_dict(self, row):
+        if row is None:
+            return None
+        if isinstance(row, dict):
+            return row
+        if isinstance(row, sqlite3.Row):
+            return dict(row)
+        # Tuple fallback (e.g., pg8000)
+        cols = [d[0] for d in self._cur.description] if self._cur.description else []
+        return dict(zip(cols, row))
+
+    def fetchone(self):
+        return self._to_dict(self._cur.fetchone())
+
+    def fetchall(self):
+        return [self._to_dict(r) for r in self._cur.fetchall()]
+
+    @property
+    def lastrowid(self):
+        return getattr(self._cur, "lastrowid", None)
+
+
+def get_conn():
+    global _CONN
+    if _CONN is None:
+        _CONN = _connect()
+    elif is_postgres():
+        try:
+            closed = getattr(_CONN, "closed", 0)
+            if closed:
+                _CONN = _connect()
+        except Exception:
+            _CONN = _connect()
+    return _CONN
+
+
+def get_cursor():
+    conn = get_conn()
+    return DictCursorWrapper(conn.cursor(), is_postgres())
+
+
+def commit():
+    get_conn().commit()
+
+
+def rollback():
+    try:
+        get_conn().rollback()
+    except Exception:
+        pass
+
+
+def insert_returning_id(cur: DictCursorWrapper, query: str, params=()) -> int:
+    if is_postgres():
+        cur.execute(query.rstrip().rstrip(";") + " RETURNING id", params)
+        row = cur.fetchone()
+        return int(row["id"])
+    cur.execute(query, params)
+    return int(cur.lastrowid)
+
+
+def init_db(seed_fn=None) -> None:
+    global _DB_INITIALIZED
+    if _DB_INITIALIZED:
+        return
+    with DB_LOCK:
+        if _DB_INITIALIZED:
+            return
+        cur = get_cursor()
+        if is_postgres():
+            cur.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS quizzes (
+                    id SERIAL PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    description TEXT DEFAULT '',
+                    join_code TEXT NOT NULL UNIQUE,
+                    time_limit_minutes INTEGER NOT NULL DEFAULT 15,
+                    max_violations INTEGER NOT NULL DEFAULT 3,
+                    shuffle_questions INTEGER NOT NULL DEFAULT 1,
+                    shuffle_options INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS questions (
+                    id SERIAL PRIMARY KEY,
+                    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+                    order_index INTEGER NOT NULL DEFAULT 0,
+                    prompt TEXT NOT NULL,
+                    options_json TEXT NOT NULL,
+                    correct_index INTEGER NOT NULL,
+                    points INTEGER NOT NULL DEFAULT 10,
+                    explanation TEXT DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS attempts (
+                    id SERIAL PRIMARY KEY,
+                    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+                    student_name TEXT NOT NULL,
+                    student_id TEXT NOT NULL,
+                    division TEXT DEFAULT '',
+                    batch TEXT DEFAULT '',
+                    roll_no TEXT DEFAULT '',
+                    avatar_data TEXT DEFAULT '',
+                    device_fingerprint TEXT NOT NULL,
+                    session_token TEXT NOT NULL UNIQUE,
+                    question_order_json TEXT NOT NULL,
+                    option_maps_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'in_progress',
+                    started_at DOUBLE PRECISION NOT NULL,
+                    submitted_at DOUBLE PRECISION,
+                    score INTEGER NOT NULL DEFAULT 0,
+                    max_score INTEGER NOT NULL DEFAULT 0,
+                    violation_count INTEGER NOT NULL DEFAULT 0,
+                    current_question_index INTEGER NOT NULL DEFAULT 0,
+                    last_heartbeat DOUBLE PRECISION NOT NULL,
+                    UNIQUE(quiz_id, student_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS answers (
+                    id SERIAL PRIMARY KEY,
+                    attempt_id INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+                    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+                    selected_index INTEGER NOT NULL,
+                    is_correct INTEGER NOT NULL DEFAULT 0,
+                    answered_at TEXT NOT NULL,
+                    UNIQUE(attempt_id, question_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS violations (
+                    id SERIAL PRIMARY KEY,
+                    attempt_id INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+                    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+                    student_name TEXT NOT NULL,
+                    student_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    severity TEXT NOT NULL DEFAULT 'high',
+                    details TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """
+            )
+        else:
+            cur.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS quizzes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    description TEXT DEFAULT '',
+                    join_code TEXT NOT NULL UNIQUE,
+                    time_limit_minutes INTEGER NOT NULL DEFAULT 15,
+                    max_violations INTEGER NOT NULL DEFAULT 3,
+                    shuffle_questions INTEGER NOT NULL DEFAULT 1,
+                    shuffle_options INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS questions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    quiz_id INTEGER NOT NULL,
+                    order_index INTEGER NOT NULL DEFAULT 0,
+                    prompt TEXT NOT NULL,
+                    options_json TEXT NOT NULL,
+                    correct_index INTEGER NOT NULL,
+                    points INTEGER NOT NULL DEFAULT 10,
+                    explanation TEXT DEFAULT '',
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    quiz_id INTEGER NOT NULL,
+                    student_name TEXT NOT NULL,
+                    student_id TEXT NOT NULL,
+                    division TEXT DEFAULT '',
+                    batch TEXT DEFAULT '',
+                    roll_no TEXT DEFAULT '',
+                    avatar_data TEXT DEFAULT '',
+                    device_fingerprint TEXT NOT NULL,
+                    session_token TEXT NOT NULL UNIQUE,
+                    question_order_json TEXT NOT NULL,
+                    option_maps_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'in_progress',
+                    started_at REAL NOT NULL,
+                    submitted_at REAL,
+                    score INTEGER NOT NULL DEFAULT 0,
+                    max_score INTEGER NOT NULL DEFAULT 0,
+                    violation_count INTEGER NOT NULL DEFAULT 0,
+                    current_question_index INTEGER NOT NULL DEFAULT 0,
+                    last_heartbeat REAL NOT NULL,
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE,
+                    UNIQUE(quiz_id, student_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS answers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    attempt_id INTEGER NOT NULL,
+                    question_id INTEGER NOT NULL,
+                    selected_index INTEGER NOT NULL,
+                    is_correct INTEGER NOT NULL DEFAULT 0,
+                    answered_at TEXT NOT NULL,
+                    FOREIGN KEY (attempt_id) REFERENCES attempts(id) ON DELETE CASCADE,
+                    FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
+                    UNIQUE(attempt_id, question_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS violations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    attempt_id INTEGER NOT NULL,
+                    quiz_id INTEGER NOT NULL,
+                    student_name TEXT NOT NULL,
+                    student_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    severity TEXT NOT NULL DEFAULT 'high',
+                    details TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (attempt_id) REFERENCES attempts(id) ON DELETE CASCADE,
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """
+            )
+            existing_cols = {
+                row["name"] for row in cur.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+            for col, col_type in [
+                ("division", "TEXT DEFAULT ''"),
+                ("batch", "TEXT DEFAULT ''"),
+                ("roll_no", "TEXT DEFAULT ''"),
+                ("avatar_data", "TEXT DEFAULT ''"),
+            ]:
+                if col not in existing_cols:
+                    cur.execute(f"ALTER TABLE attempts ADD COLUMN {col} {col_type}")
+
+        pin_row = cur.execute("SELECT value FROM settings WHERE key = 'instructor_pin'").fetchone()
+        if not pin_row:
+            cur.execute(
+                "INSERT INTO settings (key, value) VALUES ('instructor_pin', ?)",
+                (DEFAULT_PIN,),
+            )
+
+        commit()
+
+        cnt_row = cur.execute("SELECT COUNT(*) AS cnt FROM quizzes").fetchone()
+        if cnt_row and int(cnt_row["cnt"]) == 0 and seed_fn is not None:
+            seed_fn(cur)
+            commit()
+
+        _DB_INITIALIZED = True

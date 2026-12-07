@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <title>ProctorPulse — Secure Anti-Cheat Quiz Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <!-- Top App Header -->
+  <header class="topbar" id="topbar">
+    <div class="brand" onclick="appRouter.go('student')">
+      <div class="brand-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      </div>
+      <div>
+        <span class="brand-name">ProctorPulse</span>
+        <span class="brand-tag">ANTI-CHEAT QUIZ</span>
+      </div>
+    </div>
+
+    <nav class="mode-switch" id="modeSwitch">
+      <button class="mode-btn active" id="navStudentBtn" onclick="appRouter.go('student')">Student</button>
+      <button class="mode-btn" id="navInstructorBtn" onclick="appRouter.go('instructor')">Instructor</button>
+    </nav>
+  </header>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- ==================== STUDENT PORTAL ==================== -->
+  <main id="studentView" class="container">
+    <!-- 1. Join Screen -->
+    <section id="studentJoinScreen" class="card glass join-card">
+      <div class="pill-badge">
+        <span class="dot pulse-green"></span> Mobile-Ready Secure Exam
+      </div>
+      <h1>Join Your Quiz</h1>
+      <p class="subtitle">Enter the room code from your instructor's screen. Your session will be locked to this device.
+      </p>
+
+      <form id="joinForm" class="form-stack">
+        <div class="avatar-picker">
+          <label for="avatarInput" class="avatar-circle" id="avatarPreview" title="Upload profile photo (optional)">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+          </label>
+          <div class="avatar-meta">
+            <label for="avatarInput" class="btn btn-ghost btn-sm" style="cursor:pointer">Upload Photo (Optional)</label>
+            <button type="button" id="avatarClearBtn" class="btn btn-ghost btn-sm hidden"
+              onclick="studentApp.clearAvatar()">Remove</button>
+            <span class="subtitle" style="margin:2px 0 0;font-size:0.75rem">Shown on your instructor's roster</span>
+          </div>
+          <input id="avatarInput" type="file" accept="image/*" class="hidden" />
+        </div>
+
+        <div class="field">
+          <label for="joinCodeInput">Room Code</label>
+          <input id="joinCodeInput" type="text" maxlength="10" autocomplete="off" required
+            class="code-input uppercase-input" />
+        </div>
+        <div class="field">
+          <label for="studentNameInput">Full Name</label>
+          <input id="studentNameInput" type="text" required class="uppercase-input" />
+        </div>
+        <div class="three-col">
+          <div class="field">
+            <label for="studentDivInput">Division</label>
+            <input id="studentDivInput" type="text" maxlength="10" required class="uppercase-input" />
+          </div>
+          <div class="field">
+            <label for="studentBatchInput">Batch</label>
+            <input id="studentBatchInput" type="text" maxlength="10" required class="uppercase-input" />
+          </div>
+          <div class="field">
+            <label for="studentRollInput">Roll No.</label>
+            <input id="studentRollInput" type="text" maxlength="20" required class="uppercase-input" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg" id="joinSubmitBtn">
+          <span>Verify &amp; Continue</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M5 12h14M12 5l7 7-7 7" />
+          </svg>
+        </button>
+      </form>
+    </section>
+
+    <!-- 2. Pre-flight Anti-Cheat Briefing -->
+    <section id="studentBriefingScreen" class="card glass hidden">
+      <div class="pill-badge warn">
+        <span class="dot pulse-amber"></span> Integrity Shield Active
+      </div>
+      <h2 id="briefingQuizTitle">Quiz Title</h2>
+      <p id="briefingQuizDesc" class="subtitle"></p>
+
+      <div class="briefing-stats">
+        <div class="stat-box">
+          <span class="stat-label">Questions</span>
+          <span class="stat-val" id="briefingQCount">0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Time Limit</span>
+          <span class="stat-val" id="briefingTime">10m</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Max Strikes</span>
+          <span class="stat-val danger-text" id="briefingStrikes">3</span>
+        </div>
+      </div>
+
+      <div class="rules-box">
+        <h3>Strict Anti-Cheat Rules</h3>
+        <ul>
+          <li><strong>No Tab / App Switching:</strong> Leaving this screen or opening notifications triggers an instant
+            strike.</li>
+          <li><strong>No Split-Screen / Resize:</strong> Keep the browser full-screen and upright.</li>
+          <li><strong>No Copy / Paste / Screenshots:</strong> Text selection, long-press menus, and shortcuts are
+            blocked.</li>
+          <li><strong>Single Device Lock:</strong> Logging in from another phone flags your attempt.</li>
+        </ul>
+      </div>
+
+      <button id="startExamBtn" class="btn btn-primary btn-lg">
+        Enter Fullscreen &amp; Start Exam
+      </button>
+    </section>
+
+    <!-- 3. Active Quiz Screen -->
+    <section id="studentExamScreen" class="exam-shell hidden no-select">
+      <div id="examWatermark" class="exam-watermark" aria-hidden="true"></div>
+      <div class="exam-hud card glass">
+        <div class="hud-left">
+          <div class="shield-pill" id="shieldStatusPill">
+            <span class="dot pulse-green"></span>
+            <span>PROCTORED</span>
+          </div>
+          <div class="strike-pill" id="strikePill">
+            Strikes: <strong id="strikeCountText">0/3</strong>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="timer-pill" id="timerPill">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
+            <span id="timerText">10:00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="progress-track">
+        <div class="progress-fill" id="examProgressFill" style="width: 0%"></div>
+      </div>
+
+      <div class="exam-workspace">
+        <div class="exam-main">
+          <div class="question-card card glass" id="questionCard">
+            <div class="q-meta">
+              <span class="q-number" id="qNumberLabel">Question 1 of 5</span>
+              <span class="q-points" id="qPointsLabel">10 pts</span>
+            </div>
+            <h2 class="q-prompt" id="qPromptText">Loading question...</h2>
+            <div class="options-list" id="optionsList"></div>
+          </div>
+
+          <div class="exam-nav">
+            <button class="btn btn-ghost" id="prevQBtn">Previous</button>
+            <div class="q-dots" id="qDots"></div>
+            <button class="btn btn-primary" id="nextQBtn">Next</button>
+          </div>
+        </div>
+
+        <aside class="exam-sidebar card glass">
+          <div class="panel-head" style="margin-bottom:10px">
+            <h4 style="margin:0">Question Palette</h4>
+            <span class="subtitle" style="margin:0;font-size:0.75rem" id="paletteProgressText">0/0</span>
+          </div>
+          <div id="qPaletteGrid" class="q-palette-grid"></div>
+          <div class="keyboard-hints">
+            <span>Shortcuts: <code>A-D</code> or <code>1-4</code> answer · <code>←</code>/<code>→</code> navigate</span>
+          </div>
+          <button class="btn btn-success btn-lg" id="submitExamBtn" style="margin-top:14px">Finish &amp; Submit
+            Exam</button>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 4. Results / Locked Screen -->
+    <section id="studentResultScreen" class="card glass hidden">
+      <div id="resultHeaderBadge" class="result-hero"></div>
+      <div class="result-stats">
+        <div class="stat-box">
+          <span class="stat-label">Score</span>
+          <span class="stat-val" id="resScore">0 / 0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Accuracy</span>
+          <span class="stat-val" id="resAccuracy">0%</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Violations</span>
+          <span class="stat-val" id="resViolations">0</span>
+        </div>
+      </div>
+
+      <div id="lockedNotice" class="locked-banner hidden">
+        <strong>Exam Locked by Anti-Cheat System</strong>
+        <p>Your exam was automatically locked and submitted because you exceeded the maximum allowed violations. Contact
+          your instructor if you believe this was an error.</p>
+      </div>
+
+      <div id="reviewContainer" class="review-list"></div>
+
+      <button class="btn btn-ghost btn-lg" onclick="studentApp.resetToJoin()">Back to Home</button>
+    </section>
+  </main>
+
+  <!-- Anti-Cheat Warning Overlay -->
+  <div id="violationOverlay" class="violation-overlay hidden">
+    <div class="violation-modal">
+      <div class="warn-icon">⚠️</div>
+      <h2>ANTI-CHEAT VIOLATION DETECTED</h2>
+      <p id="violationReasonText">You left the exam window.</p>
+      <div class="strike-meter" id="violationStrikeBadge">Strike 1 of 3</div>
+      <p class="warn-sub">This incident has been logged to your instructor's live dashboard. Further violations will
+        lock your exam.</p>
+      <button id="dismissViolationBtn" class="btn btn-danger btn-lg">Return to Exam &amp; Re-lock Screen</button>
+    </div>
+  </div>
+
+  <!-- ==================== INSTRUCTOR CONSOLE ==================== -->
+  <main id="instructorView" class="container wide hidden">
+    <!-- PIN Gate -->
+    <section id="instructorAuthScreen" class="card glass join-card">
+      <div class="pill-badge">
+        <span class="dot pulse-blue"></span> Instructor Command Center
+      </div>
+      <h2>Enter Instructor PIN</h2>
+      <p class="subtitle">Default PIN is <code>1234</code> (configurable via <code>INSTRUCTOR_PIN</code> env var).</p>
+      <form id="instructorPinForm" class="form-stack">
+        <div class="field">
+          <label for="instructorPinInput">Access PIN</label>
+          <input id="instructorPinInput" type="password" placeholder="••••" required class="code-input" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg">Unlock Console</button>
+      </form>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="instructorDashboard" class="hidden">
+      <div class="dash-header card glass">
+        <div>
+          <h2>Instructor Command Center</h2>
+          <p class="subtitle" id="lanUrlBanner">Detecting local network URL...</p>
+        </div>
+        <div class="dash-actions">
+          <button class="btn btn-primary" onclick="instructorApp.openCreateQuizModal()">+ New Quiz</button>
+          <button class="btn btn-ghost" onclick="instructorApp.openPasswordModal()">Change Password</button>
+          <button class="btn btn-ghost" onclick="instructorApp.logout()">Lock</button>
+        </div>
+      </div>
+
+      <div class="dash-grid">
+        <!-- Left: Quizzes List -->
+        <aside class="card glass quiz-sidebar">
+          <div class="panel-head">
+            <h3>Your Quizzes</h3>
+            <button class="icon-btn" onclick="instructorApp.loadQuizzes()" title="Refresh">↻</button>
+          </div>
+          <div id="quizListContainer" class="quiz-list"></div>
+        </aside>
+
+        <!-- Right: Selected Quiz Workspace -->
+        <div class="workspace-col">
+          <div id="noQuizSelected" class="card glass empty-state">
+            <p>Select a quiz on the left or create a new one to manage questions and monitor students live.</p>
+          </div>
+
+          <div id="quizWorkspace" class="hidden">
+            <!-- Quiz Control Header -->
+            <div class="card glass workspace-header">
+              <div class="ws-title-block">
+                <div class="ws-badges">
+                  <span class="status-pill" id="wsStatusPill">DRAFT</span>
+                  <span class="code-pill" id="wsJoinCode">CODE</span>
+                </div>
+                <h2 id="wsTitle">Quiz Title</h2>
+                <p class="subtitle" id="wsMeta"></p>
+              </div>
+              <div class="ws-controls">
+                <button class="btn btn-success" id="btnGoLive" onclick="instructorApp.setQuizStatus('live')">▶ Go
+                  Live</button>
+                <button class="btn btn-danger hidden" id="btnEndQuiz" onclick="instructorApp.setQuizStatus('ended')">■
+                  End Quiz</button>
+                <button class="btn btn-ghost" onclick="instructorApp.showQrModal()">QR Join</button>
+                <button class="btn btn-ghost" onclick="instructorApp.exportCsv()">Export CSV</button>
+                <button class="btn btn-danger" onclick="instructorApp.deleteSelectedQuiz()">Delete Quiz</button>
+              </div>
+            </div>
+
+            <!-- Sub-tabs: Live Proctor | Questions Builder | Analytics -->
+            <div class="subtabs">
+              <button class="subtab active" id="tabProctorBtn" onclick="instructorApp.switchTab('proctor')">Live Proctor
+                Monitor</button>
+              <button class="subtab" id="tabQuestionsBtn" onclick="instructorApp.switchTab('questions')">Questions &amp;
+                Import</button>
+              <button class="subtab" id="tabAnalyticsBtn" onclick="instructorApp.switchTab('analytics')">Question
+                Analytics</button>
+            </div>
+
+            <!-- Tab 1: Live Proctor -->
+            <div id="tabProctor" class="tab-panel">
+              <div class="proctor-kpis">
+                <div class="kpi card glass"><span class="stat-label">Active Students</span><span class="stat-val"
+                    id="kpiActive">0</span></div>
+                <div class="kpi card glass"><span class="stat-label">Submitted</span><span class="stat-val"
+                    id="kpiSubmitted">0</span></div>
+                <div class="kpi card glass"><span class="stat-label">Locked / Flagged</span><span
+                    class="stat-val danger-text" id="kpiLocked">0</span></div>
+                <div class="kpi card glass"><span class="stat-label">Total Violations</span><span
+                    class="stat-val warn-text" id="kpiViolations">0</span></div>
+              </div>
+
+              <div class="proctor-split">
+                <div class="card glass">
+                  <div class="panel-head">
+                    <h3>Live Student Roster</h3>
+                    <span class="live-indicator"><span class="dot pulse-green"></span> Auto-refresh 2s</span>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>Student</th>
+                          <th>Status</th>
+                          <th>Progress</th>
+                          <th>Strikes</th>
+                          <th>Score</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody id="rosterTableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="card glass">
+                  <div class="panel-head">
+                    <h3>Anti-Cheat Event Feed</h3>
+                  </div>
+                  <div id="violationFeedList" class="violation-feed"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Questions Builder -->
+            <div id="tabQuestions" class="tab-panel hidden">
+              <div class="builder-grid">
+                <div class="card glass">
+                  <h3>Add Question</h3>
+                  <form id="addQuestionForm" class="form-stack">
+                    <div class="field">
+                      <label>Question Prompt</label>
+                      <textarea id="qPromptInput" rows="3" placeholder="Enter your question..." required></textarea>
+                    </div>
+                    <div class="options-inputs">
+                      <div class="field"><label>Option A</label><input id="opt0" type="text" required /></div>
+                      <div class="field"><label>Option B</label><input id="opt1" type="text" required /></div>
+                      <div class="field"><label>Option C</label><input id="opt2" type="text" required /></div>
+                      <div class="field"><label>Option D</label><input id="opt3" type="text" required /></div>
+                    </div>
+                    <div class="two-col">
+                      <div class="field">
+                        <label>Correct Option</label>
+                        <select id="qCorrectSelect">
+                          <option value="0">Option A</option>
+                          <option value="1">Option B</option>
+                          <option value="2">Option C</option>
+                          <option value="3">Option D</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label>Points</label>
+                        <input id="qPointsInput" type="number" value="10" min="1" />
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label>Explanation (shown after submission)</label>
+                      <input id="qExplanationInput" type="text" placeholder="Optional explanation..." />
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Question</button>
+                  </form>
+
+                  <hr class="divider" />
+                  <h4>Upload Word (.docx), Excel (.xlsx), or CSV</h4>
+                  <p class="subtitle">
+                    <strong>Excel/CSV columns:</strong>
+                    <code>Question | Option A | Option B | Option C | Option D | Correct (A/B/C/D) | Points</code><br />
+                    <strong>Word (.docx):</strong> Either a table with the same columns, or numbered questions with
+                    <code>A) ...</code> and <code>Answer: A</code>.
+                  </p>
+                  <div class="file-upload-row">
+                    <input id="questionFileInput" type="file" accept=".docx,.xlsx,.csv" />
+                    <button type="button" class="btn btn-primary" onclick="instructorApp.uploadQuestionFile()">Upload
+                      &amp; Import</button>
+                  </div>
+
+                  <hr class="divider" />
+                  <h4>Bulk Import (JSON)</h4>
+                  <p class="subtitle">Paste a JSON array of
+                    <code>{"prompt","options":[...],"correct_index":0,"points":10}</code></p>
+                  <textarea id="bulkJsonInput" rows="4"
+                    placeholder='[{"prompt":"2+2=?","options":["3","4","5","6"],"correct_index":1,"points":10}]'></textarea>
+                  <button class="btn btn-ghost" style="margin-top:8px"
+                    onclick="instructorApp.bulkImportQuestions()">Import JSON Questions</button>
+                </div>
+
+                <div class="card glass">
+                  <div class="panel-head">
+                    <h3>Question Bank (<span id="qBankCount">0</span>)</h3>
+                  </div>
+                  <div id="questionBankList" class="qbank-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Analytics -->
+            <div id="tabAnalytics" class="tab-panel hidden">
+              <div class="card glass">
+                <h3>Per-Question Accuracy</h3>
+                <div id="analyticsList" class="analytics-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Create Quiz Modal -->
+  <div id="createQuizModal" class="modal-backdrop hidden">
+    <div class="modal card glass">
+      <div class="panel-head">
+        <h3>Create New Quiz</h3>
+        <button class="icon-btn" onclick="instructorApp.closeCreateQuizModal()">✕</button>
+      </div>
+      <form id="createQuizForm" class="form-stack">
+        <div class="field"><label>Quiz Title</label><input id="newQuizTitle" type="text"
+            placeholder="Midterm Operating Systems" required /></div>
+        <div class="field"><label>Description</label><input id="newQuizDesc" type="text"
+            placeholder="Closed-book mobile assessment" /></div>
+        <div class="two-col">
+          <div class="field"><label>Time Limit (min)</label><input id="newQuizTime" type="number" value="15" min="1"
+              required /></div>
+          <div class="field"><label>Max Anti-Cheat Strikes</label><input id="newQuizStrikes" type="number" value="3"
+              min="1" max="10" required /></div>
+        </div>
+        <div class="checkbox-row">
+          <label><input id="newQuizShuffleQ" type="checkbox" checked /> Shuffle Questions</label>
+          <label><input id="newQuizShuffleO" type="checkbox" checked /> Shuffle Options</label>
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg">Create Quiz</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Change Password Modal -->
+  <div id="changePasswordModal" class="modal-backdrop hidden">
+    <div class="modal card glass">
+      <div class="panel-head">
+        <h3>Change Instructor Password</h3>
+        <button class="icon-btn" onclick="instructorApp.closePasswordModal()">✕</button>
+      </div>
+      <form id="changePasswordForm" class="form-stack">
+        <div class="field"><label>Current Password / PIN</label><input id="curPasswordInput" type="password" required />
+        </div>
+        <div class="field"><label>New Password / PIN (min 3 chars)</label><input id="newPasswordInput" type="password"
+            minlength="3" required /></div>
+        <div class="field"><label>Confirm New Password</label><input id="confirmPasswordInput" type="password"
+            minlength="3" required /></div>
+        <button type="submit" class="btn btn-primary btn-lg">Update Password</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- QR Code Join Modal -->
+  <div id="qrModal" class="modal-backdrop hidden">
+    <div class="modal card glass qr-modal">
+      <div class="panel-head">
+        <h3>Join from Phone or Laptop</h3>
+        <button class="icon-btn" onclick="instructorApp.closeQrModal()">✕</button>
+      </div>
+      <p class="subtitle">Scan on a phone or open the link below in any laptop/desktop browser on the same Wi-Fi:</p>
+      <div id="qrCodeBox" class="qr-box"></div>
+      <div class="qr-url" id="qrUrlText"></div>
+      <button class="btn btn-ghost btn-sm" style="margin-bottom:12px" onclick="instructorApp.copyJoinUrl()">Copy Join
+        Link</button>
+      <div class="qr-code-badge" id="qrRoomCodeText"></div>
+    </div>
+  </div>
+
+  <script src="/qr.js"></script>
+  <script src="/student.js"></script>
+  <script src="/instructor.js"></script>
+  <script>
+    const appRouter = {
+      go(mode) {
+        const studentView = document.getElementById('studentView');
+        const instructorView = document.getElementById('instructorView');
+        const navS = document.getElementById('navStudentBtn');
+        const navI = document.getElementById('navInstructorBtn');
+        if (mode === 'instructor') {
+          window.location.hash = 'instructor';
+          studentView.classList.add('hidden');
+          instructorView.classList.remove('hidden');
+          navS.classList.remove('active');
+          navI.classList.add('active');
+          instructorApp.init();
+        } else {
+          window.location.hash = 'student';
+          instructorView.classList.add('hidden');
+          studentView.classList.remove('hidden');
+          navI.classList.remove('active');
+          navS.classList.add('active');
+        }
+      }
+    };
+
+    function showToast(msg, type = 'info') {
+      const c = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      el.className = `toast toast-${type}`;
+      el.textContent = msg;
+      c.appendChild(el);
+      setTimeout(() => el.classList.add('show'), 10);
+      setTimeout(() => {
+        el.classList.remove('show');
+        setTimeout(() => el.remove(), 300);
+      }, 3400);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('code');
+      if (code) {
+        document.getElementById('joinCodeInput').value = code.toUpperCase();
+      }
+      if (window.location.hash === '#instructor' || window.location.pathname === '/instructor') {
+        appRouter.go('instructor');
+      } else {
+        appRouter.go('student');
+      }
+    });
+  </script>
+</body>
+
+</html>

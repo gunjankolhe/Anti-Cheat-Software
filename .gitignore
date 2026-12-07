@@ -1,0 +1,16 @@
+# Dependencies & Build
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.vercel/
+
+# Environment & Local DB
+.env
+.env.local
+.env.*.local
+quiz_platform.db
+
+# Office temp files
+~$*.docx
+~$*.xlsx

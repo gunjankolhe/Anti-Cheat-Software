@@ -1,0 +1,101 @@
+export type QuizStatus = 'draft' | 'live' | 'ended';
+export type AttemptStatus = 'in_progress' | 'submitted' | 'locked';
+
+export interface Quiz {
+  id: number;
+  title: string;
+  description: string;
+  join_code: string;
+  time_limit_minutes: number;
+  max_violations: number;
+  shuffle_questions: number;
+  shuffle_options: number;
+  status: QuizStatus;
+  created_at: string;
+  question_count?: number;
+  attempt_count?: number;
+  violation_count?: number;
+}
+
+export interface Question {
+  id: number;
+  prompt: string;
+  options: string[];
+  points: number;
+  correct_index?: number;
+  explanation?: string;
+  selected_index?: number | null;
+  is_correct?: boolean;
+}
+
+export interface AttemptInfo {
+  id: number;
+  student_name: string;
+  student_id: string;
+  division: string;
+  batch: string;
+  roll_no: string;
+  avatar_data: string;
+  status: AttemptStatus;
+  score: number | null;
+  max_score: number;
+  violation_count: number;
+  current_question_index: number;
+  remaining_seconds: number;
+  answered_count?: number;
+  total_questions?: number;
+  is_online?: boolean;
+  elapsed_seconds?: number;
+}
+
+export interface StudentAttemptPayload {
+  session_token: string;
+  attempt: AttemptInfo;
+  quiz: Quiz;
+  questions: Question[];
+}
+
+export interface ViolationLog {
+  id: number;
+  attempt_id: number;
+  quiz_id: number;
+  student_name: string;
+  student_id: string;
+  event_type: string;
+  severity: string;
+  details: string;
+  created_at: string;
+}
+
+export interface StudentStatRef {
+  student_name: string;
+  student_id: string;
+  division: string;
+  batch: string;
+  roll_no: string;
+}
+
+export interface QuestionStat {
+  id: number;
+  prompt: string;
+  points: number;
+  total_answers: number;
+  correct_answers: number;
+  wrong_answers: number;
+  correct_students: StudentStatRef[];
+  wrong_students: StudentStatRef[];
+}
+
+export interface MonitorData {
+  quiz: Quiz;
+  total_questions: number;
+  attempts: AttemptInfo[];
+  violations: ViolationLog[];
+  question_stats: QuestionStat[];
+}
+
+export interface ToastMessage {
+  id: number;
+  text: string;
+  type: 'info' | 'success' | 'error';
+}

@@ -1,0 +1,10 @@
+# Files to ignore during Render deployment
+*.docx
+Explaination.docx
+How To Start.docx
+quiz_platform.db
+Anti-Cheat-Software/
+.env
+.env.local
+*.pyc
+__pycache__/
