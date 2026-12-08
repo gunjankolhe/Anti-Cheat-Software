@@ -12,7 +12,11 @@ import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = BASE_DIR / "quiz_platform.db"
+DB_PATH = (
+    Path("/tmp/quiz_platform.db")
+    if os.environ.get("VERCEL")
+    else (BASE_DIR / "quiz_platform.db")
+)
 
 DB_LOCK = threading.Lock()
 _CONN = None
@@ -71,7 +75,11 @@ def _connect():
         try:
             import psycopg2
             import psycopg2.extras
-            conn = psycopg2.connect(url, cursor_factory=psycopg2.extras.RealDictCursor)
+            conn = psycopg2.connect(
+                url,
+                cursor_factory=psycopg2.extras.RealDictCursor,
+                connect_timeout=8,
+            )
             conn.autocommit = False
             return conn
         except ImportError:

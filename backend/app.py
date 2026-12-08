@@ -633,6 +633,13 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
     # ---------------- HTTP VERBS ---------------- #
 
     def do_GET(self) -> None:
+        try:
+            self._handle_get()
+        except Exception as exc:
+            db.rollback()
+            self.send_json({"error": f"Server error: {exc}"}, status=500)
+
+    def _handle_get(self) -> None:
         ensure_db_ready()
         parsed = urlparse(self.path)
         path = parsed.path
@@ -964,6 +971,13 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         self.send_json({"error": "API endpoint not found"}, status=404)
 
     def do_POST(self) -> None:
+        try:
+            self._handle_post()
+        except Exception as exc:
+            db.rollback()
+            self.send_json({"error": f"Server error: {exc}"}, status=500)
+
+    def _handle_post(self) -> None:
         ensure_db_ready()
         parsed = urlparse(self.path)
         path = parsed.path
@@ -1524,6 +1538,13 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         self.send_json({"error": "API endpoint not found"}, status=404)
 
     def do_DELETE(self) -> None:
+        try:
+            self._handle_delete()
+        except Exception as exc:
+            db.rollback()
+            self.send_json({"error": f"Server error: {exc}"}, status=500)
+
+    def _handle_delete(self) -> None:
         ensure_db_ready()
         parsed = urlparse(self.path)
         path = parsed.path
