@@ -397,3 +397,16 @@ def test_risk_score_timeline_question_difficulty_and_csv(test_server):
         assert "Risk Score (0-100)" in csv_body
         assert "Moderate Risk" in csv_body
 
+
+def test_health_endpoint_and_db_indexes(test_server):
+    s, _, data = http_req(test_server, "/health")
+    assert s == 200
+    assert data["status"] == "ok"
+    assert data["db"] == "connected"
+    with backend_db.DB_LOCK:
+        rows = backend_db.get_cursor().execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'"
+        ).fetchall()
+        idx_names = {r["name"] for r in rows}
+        assert {"idx_quizzes_join_code", "idx_attempts_session_token", "idx_attempts_quiz_id"}.issubset(idx_names)
+

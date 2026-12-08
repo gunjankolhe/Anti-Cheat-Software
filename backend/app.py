@@ -638,6 +638,20 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = parse_qs(parsed.query)
 
+        if path == "/health":
+            try:
+                with db.DB_LOCK:
+                    cur = db.get_cursor()
+                    cur.execute("SELECT 1 AS ok").fetchone()
+                self.send_json({
+                    "status": "ok",
+                    "db": "connected",
+                    "backend": "postgresql" if db.is_postgres() else "sqlite",
+                })
+            except Exception as exc:
+                self.send_json({"status": "error", "detail": str(exc)}, status=503)
+            return
+
         if not path.startswith("/api/"):
             self.serve_static(path)
             return

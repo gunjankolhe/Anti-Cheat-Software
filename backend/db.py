@@ -369,6 +369,18 @@ def init_db(seed_fn=None) -> None:
             if "response_seconds" not in ans_cols:
                 cur.execute("ALTER TABLE answers ADD COLUMN response_seconds INTEGER NOT NULL DEFAULT 0")
 
+        # Create indexes on session, quiz, and join-code columns (both SQLite & PostgreSQL)
+        for idx_sql in (
+            "CREATE INDEX IF NOT EXISTS idx_quizzes_join_code ON quizzes(join_code)",
+            "CREATE INDEX IF NOT EXISTS idx_questions_quiz_id ON questions(quiz_id)",
+            "CREATE INDEX IF NOT EXISTS idx_attempts_session_token ON attempts(session_token)",
+            "CREATE INDEX IF NOT EXISTS idx_attempts_quiz_id ON attempts(quiz_id)",
+            "CREATE INDEX IF NOT EXISTS idx_answers_attempt_id ON answers(attempt_id)",
+            "CREATE INDEX IF NOT EXISTS idx_violations_quiz_id ON violations(quiz_id)",
+            "CREATE INDEX IF NOT EXISTS idx_violations_attempt_id ON violations(attempt_id)",
+        ):
+            cur.execute(idx_sql)
+
         env_pin = (os.environ.get("INSTRUCTOR_PIN") or "").strip()
         pin_row = cur.execute("SELECT value FROM settings WHERE key = 'instructor_pin'").fetchone()
         if not pin_row:
