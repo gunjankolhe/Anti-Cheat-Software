@@ -3,13 +3,18 @@ node_modules/
 dist/
 __pycache__/
 *.pyc
+.pytest_cache/
 .vercel/
 
-# Environment & Local DB
+# Environment & Local Databases
 .env
 .env.local
 .env.*.local
-quiz_platform.db
+*.db
+
+# Archives & Scripts
+*.zip
+*.ps1
 
 # Office temp files
 ~$*.docx
