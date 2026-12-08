@@ -19,6 +19,7 @@ import zipfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import defusedxml.ElementTree as ET
@@ -341,7 +342,7 @@ def _rows_to_questions(rows: list[list[str]]) -> list[dict]:
     return questions
 
 
-def _read_zip_xml(zf: zipfile.ZipFile, member: str) -> ET.Element:
+def _read_zip_xml(zf: zipfile.ZipFile, member: str) -> Any:
     info = zf.getinfo(member)
     if info.file_size > MAX_XML_UNCOMPRESSED_BYTES:
         raise ValueError(f"XML entry '{member}' exceeds maximum allowed size.")
