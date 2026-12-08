@@ -22,3 +22,4 @@ describe('generateQrSvg', () => {
     expect(out).toContain('URL too long');
   });
 });
+

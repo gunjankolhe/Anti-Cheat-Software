@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ShieldCheck } from 'lucide-react';
+import { GraduationCap, Shield, ShieldCheck } from 'lucide-react';
 import { InstructorConsole } from '@/components/InstructorConsole';
 import { StudentPortal } from '@/components/StudentPortal';
 import { cn } from '@/lib/utils';
@@ -67,11 +67,12 @@ export function App() {
             </div>
           </div>
 
-          <nav className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
+          <nav aria-label="Primary mode switcher" className="hidden rounded-xl border border-white/10 bg-white/[0.04] p-1 md:flex">
             {(['student', 'instructor'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
+                aria-current={mode === m ? 'page' : undefined}
                 onClick={() => switchMode(m)}
                 className={cn(
                   'rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition',
@@ -88,7 +89,7 @@ export function App() {
       )}
 
       {/* Toasts */}
-      <div className="fixed right-4 top-16 z-[120] flex flex-col gap-2">
+      <div aria-live="polite" className="fixed right-4 top-16 z-[120] flex flex-col gap-2">
         <AnimatePresence>
           {toasts.map((t) => (
             <motion.div
@@ -123,6 +124,35 @@ export function App() {
           <InstructorConsole notify={notify} />
         )}
       </main>
+
+      {/* Mobile Bottom Navigation */}
+      {!inExam && (
+        <nav
+          aria-label="Mobile bottom navigation"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-white/10 bg-[#070b14]/95 backdrop-blur-xl md:hidden"
+        >
+          <button
+            type="button"
+            onClick={() => switchMode('student')}
+            className={cn(
+              'flex min-h-[54px] items-center justify-center gap-2 text-xs font-bold transition',
+              mode === 'student' ? 'text-indigo-400' : 'text-slate-400'
+            )}
+          >
+            <GraduationCap className="h-4 w-4" /> Student
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode('instructor')}
+            className={cn(
+              'flex min-h-[54px] items-center justify-center gap-2 border-l border-white/10 text-xs font-bold transition',
+              mode === 'instructor' ? 'text-cyan-400' : 'text-slate-400'
+            )}
+          >
+            <Shield className="h-4 w-4" /> Instructor
+          </button>
+        </nav>
+      )}
     </div>
   );
 }

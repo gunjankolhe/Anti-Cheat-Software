@@ -15,8 +15,16 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
+import {
+  HeroFallback,
+  LazyThreeWrapper,
+  ResultBadgeFallback,
+} from '@/components/three/ThreeGuard';
 import { cn } from '@/lib/utils';
 import type { Question, Quiz, AttemptInfo, StudentAttemptPayload } from '@/types';
+
+const HeroScene = React.lazy(() => import('@/components/three/HeroScene'));
+const ResultBadge3D = React.lazy(() => import('@/components/three/ResultBadge3D'));
 
 type StudentScreen = 'join' | 'briefing' | 'exam' | 'result';
 
@@ -500,27 +508,59 @@ export const StudentPortal: React.FC<Props> = ({
   return (
     <div
       className={cn(
-        'mx-auto w-full px-4 pb-16 pt-6 transition-all duration-300',
-        screen === 'exam' ? 'max-w-5xl' : 'max-w-xl'
+        'mx-auto w-full px-4 pb-24 pt-6 transition-all duration-300 md:pb-16',
+        screen === 'join'
+          ? 'max-w-[1440px]'
+          : screen === 'exam'
+          ? 'max-w-6xl'
+          : 'max-w-2xl'
       )}
     >
       <AnimatePresence mode="wait">
-        {/* 1. JOIN SCREEN */}
+        {/* 1. SPLIT-SCREEN LANDING & JOIN SCREEN */}
         {screen === 'join' && (
           <motion.div
             key="join"
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
+            className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.1fr_480px] xl:gap-12"
           >
-            <Card>
-              <Badge variant="live" className="mb-3">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                Mobile &amp; Laptop Secure Exam
-              </Badge>
-              <h1 className="text-2xl font-extrabold tracking-tight text-white">Join Your Quiz</h1>
+            {/* Left Hero Showcase */}
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="live">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Campus Ecosystem
+                </Badge>
+                <Badge variant="cyan">Zero-Install Proctoring</Badge>
+              </div>
+              <h1 className="fluid-h1 font-extrabold tracking-tight text-white">
+                Fair, Live-Proctored Quizzes on{' '}
+                <span className="bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">
+                  Any Phone or Laptop
+                </span>
+              </h1>
+              <p className="max-w-xl text-sm text-slate-300 sm:text-base">
+                ProctorPulse locks sessions to a single device, monitors tab switching, fullscreen
+                exits, split-screen resizing, and computes a real-time 0–100 Integrity Risk Score
+                for instructors.
+              </p>
+
+              {/* Lazy-loaded 3D Hero Canvas (desktop rich, mobile simplified, CSS/SVG fallback) */}
+              <div className="h-52 w-full sm:h-64 lg:h-72">
+                <LazyThreeWrapper fallback={<HeroFallback />}>
+                  <HeroScene />
+                </LazyThreeWrapper>
+              </div>
+            </div>
+
+            {/* Right Join Card */}
+            <Card className="tilt-card">
+              <h2 className="fluid-h2 font-extrabold tracking-tight text-white">Join Your Quiz</h2>
               <p className="mt-1 mb-5 text-sm text-slate-400">
-                Enter the room code from your instructor. Your session will be locked to this device.
+                Enter the room code from your instructor. Your session will be locked to this
+                device.
               </p>
 
               <form onSubmit={handleJoin} className="space-y-4">
@@ -568,71 +608,76 @@ export const StudentPortal: React.FC<Props> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="joinCodeInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
                     Room Code
                   </label>
                   <Input
+                    id="joinCodeInput"
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     maxLength={10}
                     required
                     autoComplete="off"
-                    className="text-center font-mono text-lg font-bold tracking-[0.2em] uppercase"
+                    className="min-h-[44px] text-center font-mono text-lg font-bold tracking-[0.2em] uppercase"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="studentNameInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
                     Full Name
                   </label>
                   <Input
+                    id="studentNameInput"
                     value={studentName}
                     onChange={(e) => setStudentName(e.target.value.toUpperCase())}
                     required
-                    className="uppercase"
+                    className="min-h-[44px] uppercase"
                   />
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                    <label htmlFor="studentDivInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
                       Division
                     </label>
                     <Input
+                      id="studentDivInput"
                       value={division}
                       onChange={(e) => setDivision(e.target.value.toUpperCase())}
                       maxLength={10}
                       required
-                      className="uppercase"
+                      className="min-h-[44px] uppercase"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                    <label htmlFor="studentBatchInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
                       Batch
                     </label>
                     <Input
+                      id="studentBatchInput"
                       value={batch}
                       onChange={(e) => setBatch(e.target.value.toUpperCase())}
                       maxLength={10}
                       required
-                      className="uppercase"
+                      className="min-h-[44px] uppercase"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                    <label htmlFor="studentRollInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
                       Roll No.
                     </label>
                     <Input
+                      id="studentRollInput"
                       value={rollNo}
                       onChange={(e) => setRollNo(e.target.value.toUpperCase())}
                       maxLength={20}
                       required
-                      className="uppercase"
+                      className="min-h-[44px] uppercase"
                     />
                   </div>
                 </div>
 
-                <Button type="submit" size="lg" disabled={joining}>
+                <Button type="submit" size="lg" className="min-h-[48px]" disabled={joining}>
                   {joining ? 'Verifying...' : 'Verify & Continue'}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
@@ -903,8 +948,20 @@ export const StudentPortal: React.FC<Props> = ({
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
           >
-            <Card>
+            <Card className="tilt-card">
               <div className="mb-5 text-center">
+                <LazyThreeWrapper
+                  fallback={
+                    <ResultBadgeFallback
+                      pct={Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}
+                    />
+                  }
+                >
+                  <ResultBadge3D
+                    pct={Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}
+                    locked={attempt.status === 'locked'}
+                  />
+                </LazyThreeWrapper>
                 {attempt.status === 'locked' ? (
                   <Badge variant="danger" className="mb-2">
                     <Lock className="h-3.5 w-3.5" /> Exam Locked
@@ -1009,6 +1066,7 @@ export const StudentPortal: React.FC<Props> = ({
       </AnimatePresence>
 
       {/* VIOLATION OVERLAY */}
+      <div aria-live="assertive" role="alert">
       <AnimatePresence>
         {violationModal.open && (
           <motion.div
@@ -1052,6 +1110,7 @@ export const StudentPortal: React.FC<Props> = ({
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 };

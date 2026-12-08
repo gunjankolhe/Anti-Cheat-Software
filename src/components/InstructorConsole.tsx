@@ -24,9 +24,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Badge, Button, Card, Input, Modal, Textarea } from '@/components/ui/primitives';
+import { IntegrityGaugeFallback, LazyThreeWrapper } from '@/components/three/ThreeGuard';
 import { generateQrSvg } from '@/lib/qr';
 import { cn } from '@/lib/utils';
-import type { MonitorData, Question, Quiz, QuizStatus } from '@/types';
+import type { AttemptInfo, MonitorData, Question, Quiz, QuizStatus } from '@/types';
+
+const IntegrityGauge3D = React.lazy(() => import('@/components/three/IntegrityGauge3D'));
 
 interface Props {
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
@@ -50,6 +53,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const [createOpen, setCreateOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [timelineAttempt, setTimelineAttempt] = useState<AttemptInfo | null>(null);
 
   // Create Quiz form
   const [newTitle, setNewTitle] = useState('');
@@ -451,7 +455,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const joinUrl = currentQuiz ? `${joinBaseUrl}/?code=${currentQuiz.join_code}` : '';
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 px-4 pb-16 pt-6">
+    <div className="mx-auto max-w-[1600px] space-y-5 px-4 pb-24 pt-6 md:pb-16">
       {/* Top Bar */}
       <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
@@ -599,38 +603,64 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
               {/* TAB 1: LIVE PROCTOR */}
               {activeTab === 'proctor' && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <Card className="p-4 text-center">
-                      <span className="block text-[11px] uppercase text-slate-400">Active</span>
-                      <span className="font-mono text-2xl font-extrabold text-white">
-                        {activeCount}
-                      </span>
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-[auto_1fr]">
+                    {/* Live 3D Integrity Gauge */}
+                    <Card className="tilt-card flex items-center gap-4 p-4">
+                      <LazyThreeWrapper
+                        fallback={<IntegrityGaugeFallback riskScore={monitor?.class_risk_score ?? 0} />}
+                      >
+                        <IntegrityGauge3D
+                          riskScore={monitor?.class_risk_score ?? 0}
+                          violationRate={monitor?.violation_rate ?? 0}
+                        />
+                      </LazyThreeWrapper>
+                      <div>
+                        <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Class Integrity Risk
+                        </span>
+                        <span className="font-mono text-2xl font-extrabold text-white">
+                          {monitor?.class_risk_score ?? 0}/100
+                        </span>
+                        <p className="mt-0.5 text-xs text-slate-400">
+                          Rate: <strong className="text-slate-200">{monitor?.violation_rate ?? 0}</strong>{' '}
+                          alerts/student
+                        </p>
+                      </div>
                     </Card>
-                    <Card className="p-4 text-center">
-                      <span className="block text-[11px] uppercase text-slate-400">Submitted</span>
-                      <span className="font-mono text-2xl font-extrabold text-emerald-400">
-                        {submittedCount}
-                      </span>
-                    </Card>
-                    <Card className="p-4 text-center">
-                      <span className="block text-[11px] uppercase text-slate-400">Locked</span>
-                      <span className="font-mono text-2xl font-extrabold text-rose-400">
-                        {lockedCount}
-                      </span>
-                    </Card>
-                    <Card className="p-4 text-center">
-                      <span className="block text-[11px] uppercase text-slate-400">Violations</span>
-                      <span className="font-mono text-2xl font-extrabold text-amber-400">
-                        {violations.length}
-                      </span>
-                    </Card>
+
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <Card className="tilt-card p-4 text-center">
+                        <span className="block text-[11px] uppercase text-slate-400">Active</span>
+                        <span className="font-mono text-2xl font-extrabold text-white">
+                          {activeCount}
+                        </span>
+                      </Card>
+                      <Card className="tilt-card p-4 text-center">
+                        <span className="block text-[11px] uppercase text-slate-400">Submitted</span>
+                        <span className="font-mono text-2xl font-extrabold text-emerald-400">
+                          {submittedCount}
+                        </span>
+                      </Card>
+                      <Card className="tilt-card p-4 text-center">
+                        <span className="block text-[11px] uppercase text-slate-400">Locked</span>
+                        <span className="font-mono text-2xl font-extrabold text-rose-400">
+                          {lockedCount}
+                        </span>
+                      </Card>
+                      <Card className="tilt-card p-4 text-center">
+                        <span className="block text-[11px] uppercase text-slate-400">Violations</span>
+                        <span className="font-mono text-2xl font-extrabold text-amber-400">
+                          {violations.length}
+                        </span>
+                      </Card>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.45fr_1fr]">
+                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.5fr_1fr]">
                     <Card className="p-5">
                       <div className="mb-3 flex items-center justify-between">
                         <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                          <Users className="h-4 w-4 text-indigo-400" /> Live Student Roster
+                          <Users className="h-4 w-4 text-indigo-400" /> Live Student Roster (Risk-Ranked)
                         </h3>
                         <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
                           <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -643,6 +673,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                             <tr className="border-b border-white/10 text-[11px] uppercase text-slate-400">
                               <th className="py-2 pr-3">Student</th>
                               <th className="py-2 pr-3">Status</th>
+                              <th className="py-2 pr-3">Risk</th>
                               <th className="py-2 pr-3">Progress</th>
                               <th className="py-2 pr-3">Strikes</th>
                               <th className="py-2 pr-3">Score</th>
@@ -652,7 +683,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                           <tbody>
                             {attempts.length === 0 ? (
                               <tr>
-                                <td colSpan={6} className="py-8 text-center text-slate-400">
+                                <td colSpan={7} className="py-8 text-center text-slate-400">
                                   Waiting for students to join...
                                 </td>
                               </tr>
@@ -664,6 +695,15 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                                   .join('')
                                   .slice(0, 2)
                                   .toUpperCase();
+                                const riskScore = a.risk_score ?? 0;
+                                const riskVariant =
+                                  riskScore >= 65
+                                    ? 'danger'
+                                    : riskScore >= 30
+                                    ? 'draft'
+                                    : riskScore > 0
+                                    ? 'cyan'
+                                    : 'live';
                                 return (
                                   <tr key={a.id} className="border-b border-white/[0.06]">
                                     <td className="py-2.5 pr-3">
@@ -699,6 +739,18 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                                           {a.is_online ? '● LIVE' : 'IDLE'}
                                         </Badge>
                                       )}
+                                    </td>
+                                    <td className="py-2.5 pr-3">
+                                      <button
+                                        type="button"
+                                        onClick={() => setTimelineAttempt(a)}
+                                        className="text-left hover:opacity-85"
+                                        title="View violation timeline"
+                                      >
+                                        <Badge variant={riskVariant}>
+                                          {riskScore} · {a.risk_tier || 'Clean'}
+                                        </Badge>
+                                      </button>
                                     </td>
                                     <td className="py-2.5 pr-3 font-mono">
                                       {a.answered_count ?? 0}/{a.total_questions ?? 0}
@@ -745,6 +797,13 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                                             </Button>
                                           </>
                                         )}
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          onClick={() => setTimelineAttempt(a)}
+                                        >
+                                          Timeline
+                                        </Button>
                                         <Button
                                           size="sm"
                                           variant="danger"
@@ -914,10 +973,42 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                     </div>
                   </Card>
 
-                  <Card className="p-5">
-                    <h3 className="mb-3 text-base font-bold text-white">
-                      Question Bank ({quizDetails?.questions.length ?? 0})
-                    </h3>
+                  <Card className="space-y-5 p-5">
+                    <div>
+                      <h3 className="mb-2 text-base font-bold text-white">
+                        Live Student Preview
+                      </h3>
+                      <div className="rounded-xl border border-indigo-500/30 bg-[#090d16]/80 p-4">
+                        <div className="mb-2 flex justify-between text-[11px] text-slate-400">
+                          <span>Question Preview</span>
+                          <span className="font-mono text-cyan-400">{qPoints} pts</span>
+                        </div>
+                        <p className="mb-3 text-sm font-bold text-white">
+                          {qPrompt.trim() || 'Start typing a question on the left to preview it...'}
+                        </p>
+                        <div className="space-y-1.5">
+                          {['A', 'B', 'C', 'D'].map((lbl, idx) => (
+                            <div
+                              key={lbl}
+                              className={cn(
+                                'flex items-center gap-2 rounded-lg border px-3 py-2 text-xs',
+                                idx === qCorrect
+                                  ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200'
+                                  : 'border-white/10 bg-white/[0.02] text-slate-300'
+                              )}
+                            >
+                              <span className="font-mono font-bold">{lbl}.</span>
+                              <span>{opts[idx].trim() || `Option ${lbl}`}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="mb-3 text-base font-bold text-white">
+                        Question Bank ({quizDetails?.questions.length ?? 0})
+                      </h3>
                     <div className="max-h-[680px] space-y-3 overflow-y-auto pr-1">
                       {(quizDetails?.questions || []).length === 0 ? (
                         <p className="text-xs text-slate-400">No questions added yet.</p>
@@ -958,6 +1049,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                         ))
                       )}
                     </div>
+                    </div>
                   </Card>
                 </div>
               )}
@@ -983,9 +1075,27 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                             <strong className="text-sm text-white">
                               Q{idx + 1}. {s.prompt}
                             </strong>
-                            <span className="font-mono text-xs font-bold text-cyan-400">
-                              {pct}% ({s.correct_answers}/{s.total_answers})
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge
+                                variant={
+                                  s.difficulty === 'Easy'
+                                    ? 'live'
+                                    : s.difficulty === 'Medium'
+                                    ? 'draft'
+                                    : s.difficulty === 'Hard'
+                                    ? 'danger'
+                                    : 'ended'
+                                }
+                              >
+                                {s.difficulty || 'No Data'}
+                              </Badge>
+                              <Badge variant="info">
+                                Avg {s.avg_answer_seconds ?? 0}s
+                              </Badge>
+                              <span className="font-mono text-xs font-bold text-cyan-400">
+                                {pct}% ({s.correct_answers}/{s.total_answers})
+                              </span>
+                            </div>
                           </div>
                           <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                             <div
@@ -1156,6 +1266,67 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
             Update Password
           </Button>
         </form>
+      </Modal>
+
+      {/* STUDENT VIOLATION TIMELINE MODAL */}
+      <Modal
+        open={!!timelineAttempt}
+        onClose={() => setTimelineAttempt(null)}
+        title={
+          timelineAttempt
+            ? `${timelineAttempt.student_name} — Integrity Timeline`
+            : 'Integrity Timeline'
+        }
+        maxWidth="max-w-lg"
+      >
+        {timelineAttempt && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div>
+                <div className="text-xs text-slate-400">{timelineAttempt.student_id}</div>
+                <div className="text-sm font-bold text-white">
+                  Risk Score: {timelineAttempt.risk_score ?? 0}/100 ({timelineAttempt.risk_tier || 'Clean'})
+                </div>
+              </div>
+              <Badge
+                variant={
+                  (timelineAttempt.risk_score ?? 0) >= 65
+                    ? 'danger'
+                    : (timelineAttempt.risk_score ?? 0) >= 30
+                    ? 'draft'
+                    : 'live'
+                }
+              >
+                {timelineAttempt.violation_count} Violations
+              </Badge>
+            </div>
+
+            <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+              {(timelineAttempt.violation_timeline || []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  No violations recorded — clean attempt.
+                </p>
+              ) : (
+                timelineAttempt.violation_timeline?.map((v, i) => (
+                  <div
+                    key={v.id}
+                    className="rounded-xl border border-rose-500/25 border-l-4 border-l-rose-500 bg-rose-500/[0.06] p-3 text-xs"
+                  >
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="font-bold text-white">
+                        #{i + 1} · {v.event_type}
+                      </span>
+                      <span className="font-mono text-[11px] text-amber-300">
+                        +{v.weight ?? 15} risk · {new Date(v.created_at).toLocaleTimeString()}
+                      </span>
+                    </div>
+                    <p className="text-rose-200">{v.details}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* QR JOIN MODAL */}
