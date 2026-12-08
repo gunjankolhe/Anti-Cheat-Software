@@ -109,12 +109,24 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   }, []);
 
   const loadQuizzes = useCallback(async () => {
-    const res = await fetch('/api/instructor/quizzes', { headers: headers() });
-    if (!res.ok) return;
-    const list: Quiz[] = await res.json();
-    setQuizzes(list);
-    setSelectedQuizId((prev) => prev ?? (list.length > 0 ? list[0].id : null));
-  }, [headers]);
+    try {
+      let res = await fetch('/api/instructor/quizzes', { headers: headers() });
+      if (!res.ok && res.status >= 500) {
+        await new Promise((r) => setTimeout(r, 600));
+        res = await fetch('/api/instructor/quizzes', { headers: headers() });
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify(err.error || `Failed to load quizzes (${res.status})`, 'error');
+        return;
+      }
+      const list: Quiz[] = await res.json();
+      setQuizzes(list);
+      setSelectedQuizId((prev) => prev ?? (list.length > 0 ? list[0].id : null));
+    } catch {
+      notify('Could not reach server to load quizzes', 'error');
+    }
+  }, [headers, notify]);
 
   const loadQuizDetails = useCallback(
     async (qid: number) => {

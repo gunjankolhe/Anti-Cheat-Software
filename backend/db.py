@@ -109,7 +109,18 @@ class DictCursorWrapper:
 
     def execute(self, query: str, params=()):
         q = sql_fmt(query) if self._pg else query
-        self._cur.execute(q, params)
+        try:
+            self._cur.execute(q, params)
+        except Exception as exc:
+            if self._pg and any(
+                k in type(exc).__name__ or k in str(exc).lower()
+                for k in ("OperationalError", "InterfaceError", "closed", "eof", "ssl", "broken pipe", "reset by peer")
+            ):
+                reset_conn()
+                self._cur = get_conn().cursor()
+                self._cur.execute(q, params)
+            else:
+                raise
         return self
 
     def executescript(self, script: str):
@@ -144,6 +155,16 @@ class DictCursorWrapper:
         return getattr(self._cur, "lastrowid", None)
 
 
+def reset_conn():
+    global _CONN
+    if _CONN is not None:
+        try:
+            _CONN.close()
+        except Exception:
+            pass
+    _CONN = None
+
+
 def get_conn():
     global _CONN
     if _CONN is None:
@@ -164,14 +185,19 @@ def get_cursor():
 
 
 def commit():
-    get_conn().commit()
+    try:
+        if _CONN is not None:
+            _CONN.commit()
+    except Exception:
+        reset_conn()
 
 
 def rollback():
     try:
-        get_conn().rollback()
+        if _CONN is not None:
+            _CONN.rollback()
     except Exception:
-        pass
+        reset_conn()
 
 
 def insert_returning_id(cur: DictCursorWrapper, query: str, params=()) -> int:
@@ -192,6 +218,16 @@ def init_db(seed_fn=None) -> None:
             return
         cur = get_cursor()
         if is_postgres():
+            # Fast lock-free check: if schema & latest columns already exist, skip DDL completely
+            t_ok = cur.execute("SELECT to_regclass('public.settings') AS t").fetchone()
+            c_ok = cur.execute(
+                "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'answers' AND column_name = 'response_seconds'"
+            ).fetchone()
+            if t_ok and t_ok.get("t") and c_ok:
+                commit()
+                _DB_INITIALIZED = True
+                return
+
             cur.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS quizzes (

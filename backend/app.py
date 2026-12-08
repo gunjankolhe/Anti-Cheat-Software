@@ -636,6 +636,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         try:
             self._handle_get()
+            db.commit()
         except Exception as exc:
             db.rollback()
             self.send_json({"error": f"Server error: {exc}"}, status=500)
@@ -1000,6 +1001,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         try:
             self._handle_post()
+            db.commit()
         except Exception as exc:
             db.rollback()
             self.send_json({"error": f"Server error: {exc}"}, status=500)
@@ -1567,6 +1569,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         try:
             self._handle_delete()
+            db.commit()
         except Exception as exc:
             db.rollback()
             self.send_json({"error": f"Server error: {exc}"}, status=500)
