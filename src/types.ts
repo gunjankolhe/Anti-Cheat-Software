@@ -28,6 +28,19 @@ export interface Question {
   is_correct?: boolean;
 }
 
+export interface ViolationLog {
+  id: number;
+  attempt_id: number;
+  quiz_id: number;
+  student_name: string;
+  student_id: string;
+  event_type: string;
+  severity: string;
+  details: string;
+  weight?: number;
+  created_at: string;
+}
+
 export interface AttemptInfo {
   id: number;
   student_name: string;
@@ -46,6 +59,9 @@ export interface AttemptInfo {
   total_questions?: number;
   is_online?: boolean;
   elapsed_seconds?: number;
+  risk_score?: number;
+  risk_tier?: 'Clean' | 'Low Risk' | 'Moderate Risk' | 'High Risk';
+  violation_timeline?: ViolationLog[];
 }
 
 export interface StudentAttemptPayload {
@@ -53,18 +69,6 @@ export interface StudentAttemptPayload {
   attempt: AttemptInfo;
   quiz: Quiz;
   questions: Question[];
-}
-
-export interface ViolationLog {
-  id: number;
-  attempt_id: number;
-  quiz_id: number;
-  student_name: string;
-  student_id: string;
-  event_type: string;
-  severity: string;
-  details: string;
-  created_at: string;
 }
 
 export interface StudentStatRef {
@@ -82,6 +86,8 @@ export interface QuestionStat {
   total_answers: number;
   correct_answers: number;
   wrong_answers: number;
+  avg_answer_seconds?: number;
+  difficulty?: 'Easy' | 'Medium' | 'Hard' | 'No Data';
   correct_students: StudentStatRef[];
   wrong_students: StudentStatRef[];
 }
@@ -89,6 +95,9 @@ export interface QuestionStat {
 export interface MonitorData {
   quiz: Quiz;
   total_questions: number;
+  class_risk_score?: number;
+  violation_rate?: number;
+  risk_weights?: Record<string, number>;
   attempts: AttemptInfo[];
   violations: ViolationLog[];
   question_stats: QuestionStat[];

@@ -242,6 +242,7 @@ def init_db(seed_fn=None) -> None:
                     question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
                     selected_index INTEGER NOT NULL,
                     is_correct INTEGER NOT NULL DEFAULT 0,
+                    response_seconds INTEGER NOT NULL DEFAULT 0,
                     answered_at TEXT NOT NULL,
                     UNIQUE(attempt_id, question_id)
                 );
@@ -323,6 +324,7 @@ def init_db(seed_fn=None) -> None:
                     question_id INTEGER NOT NULL,
                     selected_index INTEGER NOT NULL,
                     is_correct INTEGER NOT NULL DEFAULT 0,
+                    response_seconds INTEGER NOT NULL DEFAULT 0,
                     answered_at TEXT NOT NULL,
                     FOREIGN KEY (attempt_id) REFERENCES attempts(id) ON DELETE CASCADE,
                     FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
@@ -360,6 +362,12 @@ def init_db(seed_fn=None) -> None:
             ]:
                 if col not in existing_cols:
                     cur.execute(f"ALTER TABLE attempts ADD COLUMN {col} {col_type}")
+
+            ans_cols = {
+                row["name"] for row in cur.execute("PRAGMA table_info(answers)").fetchall()
+            }
+            if "response_seconds" not in ans_cols:
+                cur.execute("ALTER TABLE answers ADD COLUMN response_seconds INTEGER NOT NULL DEFAULT 0")
 
         env_pin = (os.environ.get("INSTRUCTOR_PIN") or "").strip()
         pin_row = cur.execute("SELECT value FROM settings WHERE key = 'instructor_pin'").fetchone()

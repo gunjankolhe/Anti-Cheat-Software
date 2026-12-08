@@ -351,3 +351,49 @@ def test_restricted_cors_blocks_untrusted_origin(test_server):
     )
     assert s == 200
     assert "Access-Control-Allow-Origin" not in headers
+
+
+def test_risk_score_timeline_question_difficulty_and_csv(test_server):
+    _, _, joined = http_req(
+        test_server,
+        "/api/student/join",
+        "POST",
+        {"join_code": "DEMO26", "student_name": "ZARA", "division": "A", "batch": "B1", "roll_no": "12", "device_fingerprint": "DEV-Z"},
+    )
+    tok = joined["session_token"]
+    qid = joined["questions"][0]["id"]
+    http_req(
+        test_server,
+        "/api/student/answer",
+        "POST",
+        {"question_id": qid, "selected_index": 0, "response_seconds": 14},
+        {"X-Session-Token": tok},
+    )
+    http_req(
+        test_server,
+        "/api/student/violation",
+        "POST",
+        {"event_type": "TAB_OR_APP_SWITCH", "details": "switched tab"},
+        {"X-Session-Token": tok},
+    )
+
+    s, _, mon = http_req(test_server, "/api/instructor/quizzes/1/monitor", headers={"X-Instructor-Pin": "1234"})
+    assert s == 200
+    assert mon["class_risk_score"] == 30.0
+    att = mon["attempts"][0]
+    assert att["risk_score"] == 30
+    assert att["risk_tier"] == "Moderate Risk"
+    assert len(att["violation_timeline"]) == 1
+    assert att["violation_timeline"][0]["weight"] == 30
+
+    q_with_ans = [q for q in mon["question_stats"] if q["total_answers"] > 0][0]
+    assert q_with_ans["avg_answer_seconds"] == 14.0
+    assert q_with_ans["difficulty"] in ("Easy", "Hard")
+
+    # Export CSV includes Risk Score column
+    req = urllib.request.Request(test_server + "/api/instructor/quizzes/1/export", headers={"X-Instructor-Pin": "1234"})
+    with urllib.request.urlopen(req) as resp:
+        csv_body = resp.read().decode("utf-8")
+        assert "Risk Score (0-100)" in csv_body
+        assert "Moderate Risk" in csv_body
+

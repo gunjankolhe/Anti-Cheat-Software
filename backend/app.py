@@ -42,6 +42,34 @@ MAX_LOGIN_ATTEMPTS = 5
 _LOGIN_FAILURES: dict[str, list[float]] = {}
 _RATE_LOCK = threading.Lock()
 
+# Documented Integrity Risk Score weights (0-100 scale)
+RISK_WEIGHTS: dict[str, int] = {
+    "MULTI_DEVICE_LOGIN": 45,
+    "TAB_OR_APP_SWITCH": 30,
+    "SCREENSHOT_GESTURE": 30,
+    "FULLSCREEN_EXIT": 20,
+    "SPLIT_SCREEN_RESIZE": 20,
+    "WINDOW_FOCUS_LOST": 15,
+    "BLOCKED_SHORTCUT": 15,
+    "CLIPBOARD_BLOCKED": 10,
+}
+
+
+def compute_risk_score(violations: list[dict], status: str) -> tuple[int, str]:
+    total = sum(RISK_WEIGHTS.get(str(v.get("event_type", "")), 15) for v in violations)
+    if status == "locked":
+        total = max(total, 85)
+    score = min(100, total)
+    if score == 0:
+        tier = "Clean"
+    elif score < 30:
+        tier = "Low Risk"
+    elif score < 65:
+        tier = "Moderate Risk"
+    else:
+        tier = "High Risk"
+    return score, tier
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -745,7 +773,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 ).fetchall()
                 ans_rows = cur.execute(
                     """
-                    SELECT a.question_id, a.is_correct,
+                    SELECT a.question_id, a.is_correct, a.response_seconds,
                            att.student_name, att.student_id, att.division, att.batch, att.roll_no, att.avatar_data
                     FROM answers a
                     JOIN attempts att ON att.id = a.attempt_id
@@ -763,6 +791,9 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                         "total_answers": 0,
                         "correct_answers": 0,
                         "wrong_answers": 0,
+                        "total_response_seconds": 0,
+                        "avg_answer_seconds": 0.0,
+                        "difficulty": "No Data",
                         "correct_students": [],
                         "wrong_students": [],
                     }
@@ -773,6 +804,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     if not st:
                         continue
                     st["total_answers"] += 1
+                    st["total_response_seconds"] += int(ar.get("response_seconds") or 0)
                     stu_info = {
                         "student_name": ar["student_name"],
                         "student_id": ar["student_id"],
@@ -787,6 +819,25 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                         st["wrong_answers"] += 1
                         st["wrong_students"].append(stu_info)
 
+                for st in stats_by_qid.values():
+                    tot = st.pop("total_response_seconds")
+                    cnt = st["total_answers"]
+                    if cnt > 0:
+                        st["avg_answer_seconds"] = round(tot / cnt, 1)
+                        acc = (st["correct_answers"] / cnt) * 100.0
+                        st["difficulty"] = "Easy" if acc >= 75 else ("Medium" if acc >= 40 else "Hard")
+
+                # Group all violations per attempt for timeline & risk score
+                all_quiz_violations = cur.execute(
+                    "SELECT * FROM violations WHERE quiz_id = ? ORDER BY id ASC",
+                    (quiz_id,),
+                ).fetchall()
+                v_by_att: dict[int, list[dict]] = {}
+                for v in all_quiz_violations:
+                    vd = dict(v)
+                    vd["weight"] = RISK_WEIGHTS.get(str(vd.get("event_type", "")), 15)
+                    v_by_att.setdefault(int(vd["attempt_id"]), []).append(vd)
+
                 att_list = []
                 now_ts = utc_now_ts()
                 for a in attempts:
@@ -796,11 +847,30 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     d["elapsed_seconds"] = int((d["submitted_at"] or now_ts) - d["started_at"])
                     d["total_questions"] = total_q
                     d["is_online"] = (now_ts - float(d["last_heartbeat"])) < 15 and d["status"] == "in_progress"
+                    timeline = v_by_att.get(int(d["id"]), [])
+                    risk_score, risk_tier = compute_risk_score(timeline, d["status"])
+                    d["risk_score"] = risk_score
+                    d["risk_tier"] = risk_tier
+                    d["violation_timeline"] = timeline
                     att_list.append(d)
+
+                # Sort roster by risk_score desc, then violation_count desc
+                att_list.sort(key=lambda x: (-x["risk_score"], -x["violation_count"], -x["score"]))
+                class_risk = (
+                    round(sum(x["risk_score"] for x in att_list) / len(att_list), 1)
+                    if att_list
+                    else 0.0
+                )
+                violation_rate = (
+                    round(len(all_quiz_violations) / len(att_list), 2) if att_list else 0.0
+                )
 
                 self.send_json({
                     "quiz": quiz,
                     "total_questions": total_q,
+                    "class_risk_score": class_risk,
+                    "violation_rate": violation_rate,
+                    "risk_weights": RISK_WEIGHTS,
                     "attempts": att_list,
                     "violations": violations,
                     "question_stats": list(stats_by_qid.values()),
@@ -826,6 +896,14 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     "SELECT * FROM attempts WHERE quiz_id = ? ORDER BY score DESC, violation_count ASC",
                     (quiz_id,),
                 ).fetchall()
+                all_v = cur.execute(
+                    "SELECT attempt_id, event_type FROM violations WHERE quiz_id = ?",
+                    (quiz_id,),
+                ).fetchall()
+                v_map: dict[int, list[dict]] = {}
+                for v in all_v:
+                    v_map.setdefault(int(v["attempt_id"]), []).append(dict(v))
+
                 buf = io.StringIO()
                 writer = csv.writer(buf)
                 writer.writerow([
@@ -838,11 +916,14 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     "Score",
                     "Max Score",
                     "Violations",
+                    "Risk Score (0-100)",
+                    "Risk Tier",
                     "Elapsed Seconds",
                     "Device Fingerprint",
                 ])
                 for a in attempts:
                     elapsed = int((a["submitted_at"] or utc_now_ts()) - a["started_at"])
+                    r_score, r_tier = compute_risk_score(v_map.get(int(a["id"]), []), a["status"])
                     writer.writerow([
                         a["student_name"],
                         a["division"] or "",
@@ -853,6 +934,8 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                         a["score"],
                         a["max_score"],
                         a["violation_count"],
+                        r_score,
+                        r_tier,
                         elapsed,
                         a["device_fingerprint"],
                     ])
@@ -1086,17 +1169,25 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
 
                 original_selected = q_map[selected_index]
                 is_correct = 1 if original_selected == int(question["correct_index"]) else 0
+                try:
+                    resp_sec = int(body.get("response_seconds") or 0)
+                except (TypeError, ValueError):
+                    resp_sec = 0
+                if resp_sec <= 0:
+                    resp_sec = max(1, int(utc_now_ts() - float(attempt["last_heartbeat"] or attempt["started_at"])))
+                resp_sec = max(1, min(3600, resp_sec))
 
                 cur.execute(
                     """
-                    INSERT INTO answers (attempt_id, question_id, selected_index, is_correct, answered_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO answers (attempt_id, question_id, selected_index, is_correct, response_seconds, answered_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(attempt_id, question_id)
                     DO UPDATE SET selected_index = excluded.selected_index,
                                   is_correct = excluded.is_correct,
+                                  response_seconds = excluded.response_seconds,
                                   answered_at = excluded.answered_at
                     """,
-                    (attempt["id"], question_id, selected_index, is_correct, utc_now_iso()),
+                    (attempt["id"], question_id, selected_index, is_correct, resp_sec, utc_now_iso()),
                 )
 
                 score, max_score = compute_attempt_score(cur, attempt["id"])

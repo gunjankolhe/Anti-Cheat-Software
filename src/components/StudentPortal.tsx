@@ -82,10 +82,15 @@ export const StudentPortal: React.FC<Props> = ({
   const sessionTokenRef = useRef<string | null>(null);
   const currentIndexRef = useRef(0);
   const questionsRef = useRef<Question[]>([]);
+  const questionOpenedAtRef = useRef<number>(Date.now());
 
   sessionTokenRef.current = sessionToken;
   currentIndexRef.current = currentIndex;
   questionsRef.current = questions;
+
+  useEffect(() => {
+    questionOpenedAtRef.current = Date.now();
+  }, [currentIndex, screen]);
 
   useEffect(() => {
     onExamModeChange(screen === 'exam');
@@ -269,6 +274,10 @@ export const StudentPortal: React.FC<Props> = ({
       );
       const tok = sessionTokenRef.current;
       if (!tok) return;
+      const responseSeconds = Math.max(
+        1,
+        Math.round((Date.now() - questionOpenedAtRef.current) / 1000)
+      );
       try {
         const res = await fetch('/api/student/answer', {
           method: 'POST',
@@ -277,6 +286,7 @@ export const StudentPortal: React.FC<Props> = ({
             question_id: questionId,
             selected_index: selectedIndex,
             current_question_index: currentIndexRef.current,
+            response_seconds: responseSeconds,
           }),
         });
         if (!res.ok) {
