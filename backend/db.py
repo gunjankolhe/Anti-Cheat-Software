@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-_IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+_IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV") or not os.access(BASE_DIR, os.W_OK))
 DB_PATH = Path("/tmp/quiz_platform.db") if _IS_VERCEL else (BASE_DIR / "quiz_platform.db")
 
 DB_LOCK = threading.Lock()
@@ -50,7 +50,7 @@ def verify_pin_hash(candidate: str, stored: str) -> bool:
 
 def get_database_url() -> str:
     raw = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
-    return raw.strip().strip('"').strip("'")
+    return raw.lstrip("\ufeff").strip().strip('"').strip("'").lstrip("\ufeff")
 
 
 def is_postgres() -> bool:
