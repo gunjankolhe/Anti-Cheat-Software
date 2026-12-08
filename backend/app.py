@@ -655,6 +655,8 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     "status": "ok",
                     "db": "connected",
                     "backend": "postgresql" if db.is_postgres() else "sqlite",
+                    "has_database_url": bool(db.get_database_url()),
+                    "vercel_env": os.environ.get("VERCEL_ENV", ""),
                 })
             except Exception as exc:
                 self.send_json({"status": "error", "detail": str(exc)}, status=503)

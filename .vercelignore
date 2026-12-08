@@ -1,0 +1,8 @@
+node_modules/
+*.db
+.git/
+tests/
+*.docx
+.pytest_cache/
+.env
+.env.*
