@@ -641,8 +641,32 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             self.send_json({"error": f"Server error: {exc}"}, status=500)
 
     def _handle_get(self) -> None:
-        ensure_db_ready()
         parsed = urlparse(self.path)
+        if parsed.path == "/health":
+            try:
+                ensure_db_ready()
+                with db.DB_LOCK:
+                    cur = db.get_cursor()
+                    cur.execute("SELECT 1 AS ok").fetchone()
+                self.send_json({
+                    "status": "ok",
+                    "db": "connected",
+                    "backend": "postgresql" if db.is_postgres() else "sqlite",
+                    "has_database_url": bool(db.get_database_url()),
+                    "vercel_env": os.environ.get("VERCEL_ENV", ""),
+                })
+            except Exception as exc:
+                self.send_json({
+                    "status": "error",
+                    "detail": str(exc),
+                    "has_database_url": bool(db.get_database_url()),
+                    "url_prefix": db.get_database_url()[:14],
+                    "vercel": os.environ.get("VERCEL", ""),
+                    "vercel_env": os.environ.get("VERCEL_ENV", ""),
+                }, status=503)
+            return
+
+        ensure_db_ready()
         path = parsed.path
         query = parse_qs(parsed.query)
 
