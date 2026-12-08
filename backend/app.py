@@ -13,13 +13,15 @@ import random
 import re
 import secrets
 import socket
+import threading
 import time
-import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+import defusedxml.ElementTree as ET
 
 from backend import db
 
@@ -27,6 +29,18 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DIST_DIR = BASE_DIR / "dist"
 STATIC_DIR = BASE_DIR / "static"
 PORT = int(os.environ.get("PORT", "8000"))
+
+MAX_BODY_BYTES = 4 * 1024 * 1024
+MAX_IMPORT_BYTES = 2 * 1024 * 1024
+MAX_XML_UNCOMPRESSED_BYTES = 5 * 1024 * 1024
+MAX_IMPORT_QUESTIONS = 200
+MAX_PROMPT_LEN = 2000
+MAX_OPTION_LEN = 500
+
+RATE_LIMIT_WINDOW_SEC = 60
+MAX_LOGIN_ATTEMPTS = 5
+_LOGIN_FAILURES: dict[str, list[float]] = {}
+_RATE_LOCK = threading.Lock()
 
 
 def utc_now_iso() -> str:
@@ -130,21 +144,65 @@ def ensure_db_ready() -> None:
     db.init_db(seed_sample_quiz)
 
 
-def get_instructor_pin() -> str:
+def verify_instructor_pin(candidate: str) -> bool:
+    if not candidate:
+        return False
     with db.DB_LOCK:
         cur = db.get_cursor()
         row = cur.execute("SELECT value FROM settings WHERE key = 'instructor_pin'").fetchone()
-        return row["value"] if row else db.DEFAULT_PIN
+        if row and row["value"]:
+            return db.verify_pin_hash(candidate, str(row["value"]))
+    env_pin = (os.environ.get("INSTRUCTOR_PIN") or "").strip()
+    if env_pin:
+        return db.verify_pin_hash(candidate, env_pin)
+    if db.is_local_dev():
+        return db.verify_pin_hash(candidate, "1234")
+    return False
 
 
 def set_instructor_pin(new_pin: str) -> None:
+    hashed = db.hash_pin(new_pin)
     with db.DB_LOCK:
         cur = db.get_cursor()
         cur.execute(
             "INSERT INTO settings (key, value) VALUES ('instructor_pin', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (new_pin,),
+            (hashed,),
         )
         db.commit()
+
+
+def validate_question_item(item: dict, idx: int = 0) -> dict:
+    prompt = str(item.get("prompt") or "").strip()
+    if not prompt or len(prompt) > MAX_PROMPT_LEN:
+        raise ValueError(f"Question {idx + 1}: prompt must be 1-{MAX_PROMPT_LEN} characters.")
+    raw_opts = item.get("options")
+    if not isinstance(raw_opts, list):
+        raise ValueError(f"Question {idx + 1}: options must be a list.")
+    options = [str(o or "").strip() for o in raw_opts if str(o or "").strip()]
+    if len(options) < 2 or len(options) > 6:
+        raise ValueError(f"Question {idx + 1}: must have between 2 and 6 non-empty options.")
+    for opt in options:
+        if len(opt) > MAX_OPTION_LEN:
+            raise ValueError(f"Question {idx + 1}: option exceeds {MAX_OPTION_LEN} characters.")
+    try:
+        correct_index = int(item.get("correct_index", 0))
+    except (TypeError, ValueError):
+        raise ValueError(f"Question {idx + 1}: invalid correct_index.")
+    if correct_index < 0 or correct_index >= len(options):
+        raise ValueError(f"Question {idx + 1}: correct_index out of range.")
+    try:
+        points = int(item.get("points", 10))
+    except (TypeError, ValueError):
+        points = 10
+    points = max(1, min(1000, points))
+    explanation = str(item.get("explanation") or "").strip()[:MAX_PROMPT_LEN]
+    return {
+        "prompt": prompt,
+        "options": options,
+        "correct_index": correct_index,
+        "points": points,
+        "explanation": explanation,
+    }
 
 
 def compute_attempt_score(cur, attempt_id: int) -> tuple[int, int]:
@@ -255,12 +313,22 @@ def _rows_to_questions(rows: list[list[str]]) -> list[dict]:
     return questions
 
 
+def _read_zip_xml(zf: zipfile.ZipFile, member: str) -> ET.Element:
+    info = zf.getinfo(member)
+    if info.file_size > MAX_XML_UNCOMPRESSED_BYTES:
+        raise ValueError(f"XML entry '{member}' exceeds maximum allowed size.")
+    raw = zf.read(member)
+    if len(raw) > MAX_XML_UNCOMPRESSED_BYTES:
+        raise ValueError(f"XML entry '{member}' exceeds maximum allowed size.")
+    return ET.fromstring(raw)
+
+
 def _parse_xlsx_rows(raw_bytes: bytes) -> list[list[str]]:
     ns = {"main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
         shared_strings: list[str] = []
         if "xl/sharedStrings.xml" in zf.namelist():
-            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            root = _read_zip_xml(zf, "xl/sharedStrings.xml")
             for si in root.findall("main:si", ns):
                 parts = [t.text or "" for t in si.findall(".//main:t", ns)]
                 shared_strings.append("".join(parts))
@@ -270,7 +338,7 @@ def _parse_xlsx_rows(raw_bytes: bytes) -> list[list[str]]:
         )
         if not sheet_names:
             raise ValueError("No worksheet found in Excel file.")
-        sheet_root = ET.fromstring(zf.read(sheet_names[0]))
+        sheet_root = _read_zip_xml(zf, sheet_names[0])
 
         def col_to_idx(ref: str) -> int:
             letters = "".join(ch for ch in ref if ch.isalpha())
@@ -310,7 +378,7 @@ def _parse_docx_questions(raw_bytes: bytes) -> list[dict]:
     with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
         if "word/document.xml" not in zf.namelist():
             raise ValueError("Invalid Word (.docx) file.")
-        root = ET.fromstring(zf.read("word/document.xml"))
+        root = _read_zip_xml(zf, "word/document.xml")
 
     table_rows: list[list[str]] = []
     for tbl in root.findall(".//w:tbl", ns):
@@ -389,17 +457,24 @@ def _parse_docx_questions(raw_bytes: bytes) -> list[dict]:
 
 
 def parse_questions_from_file(filename: str, raw_bytes: bytes) -> list[dict]:
+    if len(raw_bytes) > MAX_IMPORT_BYTES:
+        raise ValueError(f"File exceeds {MAX_IMPORT_BYTES // (1024 * 1024)} MB limit.")
     ext = Path(filename).suffix.lower()
     if ext == ".csv":
         text = raw_bytes.decode("utf-8-sig", errors="replace")
         rows = list(csv.reader(io.StringIO(text)))
-        return _rows_to_questions(rows)
-    if ext == ".xlsx":
+        parsed = _rows_to_questions(rows)
+    elif ext == ".xlsx":
         rows = _parse_xlsx_rows(raw_bytes)
-        return _rows_to_questions(rows)
-    if ext == ".docx":
-        return _parse_docx_questions(raw_bytes)
-    raise ValueError("Unsupported file type. Please upload .docx, .xlsx, or .csv.")
+        parsed = _rows_to_questions(rows)
+    elif ext == ".docx":
+        parsed = _parse_docx_questions(raw_bytes)
+    else:
+        raise ValueError("Unsupported file type. Please upload .docx, .xlsx, or .csv.")
+
+    if len(parsed) > MAX_IMPORT_QUESTIONS:
+        raise ValueError(f"Import exceeds maximum of {MAX_IMPORT_QUESTIONS} questions per file.")
+    return [validate_question_item(item, i) for i, item in enumerate(parsed)]
 
 
 class QuizRequestHandler(BaseHTTPRequestHandler):
@@ -408,12 +483,49 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:
         print(f"[{datetime.now().strftime('%H:%M:%S')}] {self.address_string()} - {format % args}")
 
-    def send_json(self, data: dict | list, status: int = 200) -> None:
+    def send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+
+    def send_cors_headers(self) -> None:
+        origin = self.headers.get("Origin")
+        if not origin:
+            return
+        allowed = [
+            o.strip()
+            for o in (os.environ.get("ALLOWED_ORIGINS") or "").split(",")
+            if o.strip()
+        ]
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
+        same_origins = {f"http://{host}", f"https://{host}"} if host else set()
+        if origin in allowed or origin in same_origins:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "Content-Type, X-Instructor-Pin, X-Session-Token",
+            )
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self.send_security_headers()
+        self.send_cors_headers()
+        self.end_headers()
+
+    def send_json(self, data: dict | list, status: int = 200, extra_headers: dict | None = None) -> None:
         body = json.dumps(data).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_security_headers()
+        self.send_cors_headers()
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -428,6 +540,8 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_security_headers()
+        self.send_cors_headers()
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
@@ -435,20 +549,27 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
 
     def read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0:
+        if length <= 0 or length > MAX_BODY_BYTES:
             return {}
         raw = self.rfile.read(length)
         try:
-            return json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
         except Exception:
             return {}
 
     def verify_instructor(self) -> bool:
         pin = self.headers.get("X-Instructor-Pin", "")
-        if pin != get_instructor_pin():
+        if not verify_instructor_pin(pin):
             self.send_json({"error": "Invalid or missing instructor PIN / password"}, status=401)
             return False
         return True
+
+    def get_client_ip(self) -> str:
+        fwd = self.headers.get("X-Forwarded-For", "")
+        if fwd:
+            return fwd.split(",")[0].strip()
+        return self.client_address[0] if self.client_address else "unknown"
 
     def get_public_base_url(self) -> str:
         fwd_host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
@@ -477,6 +598,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        self.send_security_headers()
         self.end_headers()
         self.wfile.write(data)
 
@@ -750,11 +872,30 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
         body = self.read_json_body()
 
-        # Instructor auth
+        # Instructor auth with rate limiting (HTTP 429)
         if path == "/api/instructor/auth":
-            if body.get("pin") == get_instructor_pin():
+            ip = self.get_client_ip()
+            now = time.time()
+            with _RATE_LOCK:
+                recent = [t for t in _LOGIN_FAILURES.get(ip, []) if now - t < RATE_LIMIT_WINDOW_SEC]
+                _LOGIN_FAILURES[ip] = recent
+                if len(recent) >= MAX_LOGIN_ATTEMPTS:
+                    retry_after = max(1, int(RATE_LIMIT_WINDOW_SEC - (now - recent[0])))
+                    self.send_json(
+                        {"error": "Too many failed login attempts. Try again later."},
+                        status=429,
+                        extra_headers={"Retry-After": str(retry_after)},
+                    )
+                    return
+
+            candidate = str(body.get("pin") or "")
+            if verify_instructor_pin(candidate):
+                with _RATE_LOCK:
+                    _LOGIN_FAILURES.pop(ip, None)
                 self.send_json({"ok": True})
             else:
+                with _RATE_LOCK:
+                    _LOGIN_FAILURES.setdefault(ip, []).append(now)
                 self.send_json({"error": "Incorrect password / PIN"}, status=401)
             return
 
@@ -1122,15 +1263,11 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
 
                 inserted = []
                 for idx, item in enumerate(items):
-                    prompt = (item.get("prompt") or "").strip()
-                    options = item.get("options") or []
-                    correct_index = int(item.get("correct_index", 0))
-                    points = max(1, int(item.get("points", 10)))
-                    explanation = (item.get("explanation") or "").strip()
-
-                    if not prompt or len(options) < 2 or correct_index < 0 or correct_index >= len(options):
+                    try:
+                        valid = validate_question_item(item, idx)
+                    except ValueError as exc:
                         db.rollback()
-                        self.send_json({"error": f"Invalid question at index {idx}"}, status=400)
+                        self.send_json({"error": str(exc)}, status=400)
                         return
 
                     qid = db.insert_returning_id(
@@ -1139,7 +1276,15 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                         INSERT INTO questions (quiz_id, order_index, prompt, options_json, correct_index, points, explanation)
                         VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (quiz_id, max_order + 1 + idx, prompt, json.dumps(options), correct_index, points, explanation),
+                        (
+                            quiz_id,
+                            max_order + 1 + idx,
+                            valid["prompt"],
+                            json.dumps(valid["options"]),
+                            valid["correct_index"],
+                            valid["points"],
+                            valid["explanation"],
+                        ),
                     )
                     inserted.append(qid)
                 db.commit()
@@ -1163,8 +1308,11 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             if "," in content_b64:
                 content_b64 = content_b64.split(",", 1)[1]
+            if len(content_b64) > (MAX_IMPORT_BYTES * 4 // 3 + 128):
+                self.send_json({"error": "File exceeds 2 MB size limit."}, status=413)
+                return
             try:
-                raw_bytes = base64.b64decode(content_b64)
+                raw_bytes = base64.b64decode(content_b64, validate=True)
                 parsed_questions = parse_questions_from_file(filename, raw_bytes)
             except Exception as exc:
                 self.send_json({"error": f"Could not parse file: {exc}"}, status=400)

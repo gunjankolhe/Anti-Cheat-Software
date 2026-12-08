@@ -3,18 +3,48 @@ Database abstraction layer for ProctorPulse.
 Supports local SQLite (quiz_platform.db) and cloud PostgreSQL (Neon / Supabase via DATABASE_URL).
 """
 
+import hashlib
+import hmac
 import os
+import secrets
 import sqlite3
 import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "quiz_platform.db"
-DEFAULT_PIN = os.environ.get("INSTRUCTOR_PIN", "1234")
 
 DB_LOCK = threading.Lock()
 _CONN = None
 _DB_INITIALIZED = False
+
+
+def is_local_dev() -> bool:
+    return not is_postgres() and not os.environ.get("RENDER") and not os.environ.get("VERCEL")
+
+
+def hash_pin(pin: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, 120_000)
+    return f"pbkdf2_sha256${salt.hex()}${digest.hex()}"
+
+
+def verify_pin_hash(candidate: str, stored: str) -> bool:
+    if not candidate or not stored:
+        return False
+    if stored.startswith("pbkdf2_sha256$"):
+        parts = stored.split("$", 2)
+        if len(parts) != 3:
+            return False
+        _, salt_hex, hash_hex = parts
+        try:
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(hash_hex)
+        except ValueError:
+            return False
+        actual = hashlib.pbkdf2_hmac("sha256", candidate.encode("utf-8"), salt, 120_000)
+        return hmac.compare_digest(actual, expected)
+    return hmac.compare_digest(candidate.encode("utf-8"), stored.encode("utf-8"))
 
 
 def get_database_url() -> str:
@@ -331,11 +361,20 @@ def init_db(seed_fn=None) -> None:
                 if col not in existing_cols:
                     cur.execute(f"ALTER TABLE attempts ADD COLUMN {col} {col_type}")
 
+        env_pin = (os.environ.get("INSTRUCTOR_PIN") or "").strip()
         pin_row = cur.execute("SELECT value FROM settings WHERE key = 'instructor_pin'").fetchone()
         if not pin_row:
+            initial_pin = env_pin or ("1234" if is_local_dev() else "")
+            if initial_pin:
+                cur.execute(
+                    "INSERT INTO settings (key, value) VALUES ('instructor_pin', ?)",
+                    (hash_pin(initial_pin),),
+                )
+        elif not str(pin_row["value"]).startswith("pbkdf2_sha256$"):
+            # Upgrade legacy plaintext PIN in existing SQLite DB to salted PBKDF2 hash
             cur.execute(
-                "INSERT INTO settings (key, value) VALUES ('instructor_pin', ?)",
-                (DEFAULT_PIN,),
+                "UPDATE settings SET value = ? WHERE key = 'instructor_pin'",
+                (hash_pin(str(pin_row["value"])),),
             )
 
         commit()
