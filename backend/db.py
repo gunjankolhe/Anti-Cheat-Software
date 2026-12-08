@@ -265,6 +265,10 @@ def init_db(seed_fn=None) -> None:
                 );
                 """
             )
+            # Ensure new columns exist on already-provisioned PostgreSQL databases (e.g. Supabase)
+            cur.execute(
+                "ALTER TABLE answers ADD COLUMN IF NOT EXISTS response_seconds INTEGER NOT NULL DEFAULT 0"
+            )
         else:
             cur.executescript(
                 """
