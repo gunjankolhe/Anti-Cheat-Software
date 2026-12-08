@@ -45,3 +45,4 @@ If you already created quizzes in `quiz_platform.db`:
 export DATABASE_URL="postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require"
 python migrate_sqlite_to_postgres.py
 ```
+
