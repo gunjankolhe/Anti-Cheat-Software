@@ -9,14 +9,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // No manualChunks for three.js: forcing it into one named chunk made Vite modulepreload
+  // ~1.1 MB of 3D code on every page (exam included). Rollup's default split keeps it lazy.
   build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          'three-vendor': ['three', '@react-three/fiber', '@react-three/drei'],
-        },
-      },
-    },
+    chunkSizeWarningLimit: 1200,
   },
   server: {
     port: 5173,

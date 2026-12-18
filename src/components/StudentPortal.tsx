@@ -91,6 +91,7 @@ export const StudentPortal: React.FC<Props> = ({
   const currentIndexRef = useRef(0);
   const questionsRef = useRef<Question[]>([]);
   const questionOpenedAtRef = useRef<number>(Date.now());
+  const deadlineRef = useRef(0);
 
   sessionTokenRef.current = sessionToken;
   currentIndexRef.current = currentIndex;
@@ -131,6 +132,7 @@ export const StudentPortal: React.FC<Props> = ({
         Math.min(data.attempt.current_question_index || 0, Math.max(0, data.questions.length - 1))
       );
       setRemainingSeconds(data.attempt.remaining_seconds);
+      deadlineRef.current = Date.now() + data.attempt.remaining_seconds * 1000;
 
       if (data.attempt.status === 'submitted' || data.attempt.status === 'locked') {
         stopProctoring();
@@ -173,11 +175,17 @@ export const StudentPortal: React.FC<Props> = ({
         const unanswered = questionsRef.current.filter(
           (q) => q.selected_index === null || q.selected_index === undefined
         ).length;
-        if (
-          unanswered > 0 &&
-          !window.confirm(`You have ${unanswered} unanswered question(s). Submit anyway?`)
-        ) {
-          return;
+        if (unanswered > 0) {
+          // A native confirm() can blur the window; don't let that count as a strike.
+          const wasGuarded = guardActiveRef.current;
+          guardActiveRef.current = false;
+          const ok = window.confirm(`You have ${unanswered} unanswered question(s). Submit anyway?`);
+          if (!ok) {
+            window.setTimeout(() => {
+              guardActiveRef.current = wasGuarded;
+            }, 400);
+            return;
+          }
         }
       }
       stopProctoring();
@@ -187,27 +195,33 @@ export const StudentPortal: React.FC<Props> = ({
           headers: { 'Content-Type': 'application/json', 'X-Session-Token': tok },
           body: JSON.stringify({}),
         });
-        const data: StudentAttemptPayload = await res.json();
-        loadPayload(data, false);
+        const data = await res.json();
+        if (!res.ok) {
+          notify(data.error || 'Failed to submit exam', 'error');
+          await refreshAttemptAndShowResults();
+          return;
+        }
+        loadPayload(data as StudentAttemptPayload, false);
       } catch {
         notify('Failed to submit exam', 'error');
       }
     },
-    [loadPayload, notify, stopProctoring]
+    [loadPayload, notify, refreshAttemptAndShowResults, stopProctoring]
   );
 
-  // Countdown Timer when in exam
+  // Countdown Timer when in exam. Derived from a fixed deadline so throttled background
+  // timers can't drift, and the auto-submit side effect stays out of the state updater.
   useEffect(() => {
     if (screen !== 'exam') return;
+    let fired = false;
     const id = window.setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          submitExam(true);
-          return 0;
-        }
-        return prev - 1;
-      });
+      const left = Math.max(0, Math.round((deadlineRef.current - Date.now()) / 1000));
+      setRemainingSeconds(left);
+      if (left <= 0 && !fired) {
+        fired = true;
+        window.clearInterval(id);
+        submitExam(true);
+      }
     }, 1000);
     return () => window.clearInterval(id);
   }, [screen, submitExam]);
@@ -256,9 +270,10 @@ export const StudentPortal: React.FC<Props> = ({
           headers: { 'Content-Type': 'application/json', 'X-Session-Token': tok },
           body: JSON.stringify({ event_type: eventType, details, severity }),
         });
+        if (!res.ok) return;
         const data = await res.json();
         setAttempt((prev) => (prev ? { ...prev, violation_count: data.violation_count } : prev));
-        if (data.locked) {
+        if (data.locked || (data.status && data.status !== 'in_progress')) {
           await refreshAttemptAndShowResults();
           return;
         }
@@ -277,9 +292,21 @@ export const StudentPortal: React.FC<Props> = ({
 
   const selectOption = useCallback(
     async (questionId: number, selectedIndex: number) => {
+      const previous =
+        questionsRef.current.find((q) => q.id === questionId)?.selected_index ?? null;
       setQuestions((prev) =>
         prev.map((q) => (q.id === questionId ? { ...q, selected_index: selectedIndex } : q))
       );
+      // Undo the optimistic pick if the server never stored it, so the UI never shows
+      // an answer that wasn't saved.
+      const revert = () =>
+        setQuestions((prev) =>
+          prev.map((q) =>
+            q.id === questionId && q.selected_index === selectedIndex
+              ? { ...q, selected_index: previous }
+              : q
+          )
+        );
       const tok = sessionTokenRef.current;
       if (!tok) return;
       const responseSeconds = Math.max(
@@ -298,13 +325,17 @@ export const StudentPortal: React.FC<Props> = ({
           }),
         });
         if (!res.ok) {
-          const err = await res.json();
+          const err = await res.json().catch(() => ({}));
           if (err.status === 'submitted' || err.status === 'locked') {
             await refreshAttemptAndShowResults();
+            return;
           }
+          revert();
+          notify(err.error || 'Answer not saved — please select it again', 'error');
         }
       } catch {
-        notify('Connection hiccup — retrying save...', 'error');
+        revert();
+        notify('Answer not saved — check your connection and select it again', 'error');
       }
     },
     [notify, refreshAttemptAndShowResults]
@@ -334,6 +365,14 @@ export const StudentPortal: React.FC<Props> = ({
     const onResize = () => {
       const base = baselineSizeRef.current;
       if (!guardActiveRef.current || !base.w) return;
+      // A phone rotating swaps width/height (give or take browser bars). That's not
+      // split-screen: re-baseline instead of striking. A laptop split only shrinks width,
+      // so it doesn't match this.
+      const near = (a: number, b: number) => a / b > 0.75 && a / b < 1.33;
+      if (near(window.innerWidth, base.h) && near(window.innerHeight, base.w)) {
+        baselineSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
+        return;
+      }
       if (window.innerWidth / base.w < 0.72 || window.innerHeight / base.h < 0.62) {
         reportViolation(
           'SPLIT_SCREEN_RESIZE',
@@ -378,10 +417,10 @@ export const StudentPortal: React.FC<Props> = ({
         setCurrentIndex((i) => Math.max(0, i - 1));
       } else if (e.key === 'ArrowRight' && currentIndexRef.current < questionsRef.current.length - 1) {
         setCurrentIndex((i) => Math.min(questionsRef.current.length - 1, i + 1));
-      } else if (['1', '2', '3', '4'].includes(k)) {
+      } else if (['1', '2', '3', '4', '5', '6'].includes(k)) {
         const idx = parseInt(k, 10) - 1;
         if (idx < q.options.length) selectOption(q.id, idx);
-      } else if (['a', 'b', 'c', 'd'].includes(k)) {
+      } else if (['a', 'b', 'c', 'd', 'e', 'f'].includes(k)) {
         const idx = k.charCodeAt(0) - 97;
         if (idx < q.options.length) selectOption(q.id, idx);
       }

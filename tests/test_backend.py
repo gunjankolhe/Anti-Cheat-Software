@@ -410,3 +410,85 @@ def test_health_endpoint_and_db_indexes(test_server):
         idx_names = {r["name"] for r in rows}
         assert {"idx_quizzes_join_code", "idx_attempts_session_token", "idx_attempts_quiz_id"}.issubset(idx_names)
 
+
+
+# ---------------- Regression tests for the audit fixes ---------------- #
+
+def _join(base, roll, fp, name="TEST STUDENT"):
+    return http_req(
+        base,
+        "/api/student/join",
+        "POST",
+        {"join_code": "DEMO26", "student_name": name, "division": "A", "batch": "B1", "roll_no": roll, "device_fingerprint": fp},
+    )
+
+
+def test_pin_header_brute_force_is_rate_limited(test_server):
+    # Wrong PINs via any protected route (not just /auth) must hit the limiter.
+    for _ in range(5):
+        s, _, _ = http_req(test_server, "/api/instructor/quizzes", headers={"X-Instructor-Pin": "nope"})
+        assert s == 401
+    s, headers, _ = http_req(test_server, "/api/instructor/quizzes", headers={"X-Instructor-Pin": "nope"})
+    assert s == 429
+    assert "Retry-After" in headers
+
+
+def test_submitted_attempt_not_handed_to_other_device(test_server):
+    _, _, joined = _join(test_server, "201", "DEV-OWNER")
+    tok = joined["session_token"]
+    s, _, _ = http_req(test_server, "/api/student/submit", "POST", {}, {"X-Session-Token": tok})
+    assert s == 200
+
+    s2, _, data = _join(test_server, "201", "DEV-INTRUDER")
+    assert s2 == 403
+    assert "session_token" not in data
+
+    # The original device can still see its results.
+    s3, _, again = _join(test_server, "201", "DEV-OWNER")
+    assert s3 == 200 and again["attempt"]["status"] == "submitted"
+
+
+def test_malformed_answer_payload_is_400_not_500(test_server):
+    _, _, joined = _join(test_server, "202", "DEV-M")
+    tok = joined["session_token"]
+    qid = joined["questions"][0]["id"]
+    for bad in ({"question_id": qid, "selected_index": "x"}, {"question_id": "abc", "selected_index": 0}, {"question_id": qid, "selected_index": 99}):
+        s, _, _ = http_req(test_server, "/api/student/answer", "POST", bad, {"X-Session-Token": tok})
+        assert s == 400, bad
+    s, _, _ = http_req(test_server, "/api/student/heartbeat", "POST", {"current_question_index": "junk"}, {"X-Session-Token": tok})
+    assert s == 200
+
+
+def test_non_string_join_fields_do_not_crash(test_server):
+    s, _, _ = http_req(test_server, "/api/student/join", "POST", {"join_code": 123, "student_name": ["x"], "roll_no": None})
+    assert s in (400, 404)
+
+
+def test_csv_export_neutralises_formulas(test_server):
+    _join(test_server, "203", "DEV-F", name="=HYPERLINK(\"http://evil\")")
+    req = urllib.request.Request(test_server + "/api/instructor/quizzes/1/export", headers={"X-Instructor-Pin": "1234"})
+    with urllib.request.urlopen(req) as resp:
+        body = resp.read().decode("utf-8")
+    assert "'=HYPERLINK" in body
+
+
+def test_csv_import_keeps_first_question_containing_header_words(test_server):
+    csv_text = "What is the correct answer to 2+2?,3,4,5,6,B\nCapital of France?,Paris,Rome,Madrid,Berlin,A\n"
+    s, _, res = http_req(
+        test_server,
+        "/api/instructor/quizzes/1/import-file",
+        "POST",
+        {"filename": "q.csv", "content_base64": base64.b64encode(csv_text.encode()).decode()},
+        {"X-Instructor-Pin": "1234"},
+    )
+    assert s == 201
+    assert res["inserted_count"] == 2
+
+
+def test_server_errors_do_not_leak_details(test_server, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("secret-internal-detail")
+    monkeypatch.setattr(backend_app.QuizRequestHandler, "_build_student_attempt_payload", boom)
+    s, _, data = _join(test_server, "204", "DEV-E")
+    assert s == 500
+    assert "secret-internal-detail" not in data["error"]

@@ -1,11 +1,4 @@
 services:
-  # PostgreSQL Database
-  - type: pserv
-    name: proctorpulse-db
-    env: docker
-    plan: free
-    region: oregon
-    
   # Web Service (Python + React)
   - type: web
     name: proctorpulse
@@ -17,6 +10,7 @@ services:
       npm install
       npm run build
     startCommand: python server.py
+    healthCheckPath: /health
     envVars:
       - key: PORT
         value: 10000

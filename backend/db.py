@@ -9,13 +9,15 @@ import os
 import secrets
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV") or not os.access(BASE_DIR, os.W_OK))
 DB_PATH = Path("/tmp/quiz_platform.db") if _IS_VERCEL else (BASE_DIR / "quiz_platform.db")
 
-DB_LOCK = threading.Lock()
+# Re-entrant: one shared connection, so every request's work (and its commit/rollback) runs under this lock.
+DB_LOCK = threading.RLock()
 _CONN = None
 _DB_INITIALIZED = False
 
@@ -185,11 +187,15 @@ def get_cursor():
 
 
 def commit():
+    # A failed commit means the writes are lost: reset the connection and re-raise so the
+    # caller answers with an error instead of reporting success.
+    if _CONN is None:
+        return
     try:
-        if _CONN is not None:
-            _CONN.commit()
+        _CONN.commit()
     except Exception:
         reset_conn()
+        raise
 
 
 def rollback():
@@ -198,6 +204,19 @@ def rollback():
             _CONN.rollback()
     except Exception:
         reset_conn()
+
+
+@contextmanager
+def transaction():
+    """Hold DB_LOCK for a unit of work: commit on success, roll back on any error."""
+    with DB_LOCK:
+        cur = get_cursor()
+        try:
+            yield cur
+            commit()
+        except BaseException:
+            rollback()
+            raise
 
 
 def insert_returning_id(cur: DictCursorWrapper, query: str, params=()) -> int:

@@ -95,14 +95,19 @@ def migrate() -> None:
 
     # 5. Answers
     answers = sconn.execute("SELECT * FROM answers ORDER BY id ASC").fetchall()
+    ans_cols = set(answers[0].keys()) if answers else set()
     for r in answers:
         pg_cur.execute(
             """
-            INSERT INTO answers (id, attempt_id, question_id, selected_index, is_correct, answered_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO answers (id, attempt_id, question_id, selected_index, is_correct, response_seconds, answered_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO NOTHING
             """,
-            (r["id"], r["attempt_id"], r["question_id"], r["selected_index"], r["is_correct"], r["answered_at"]),
+            (
+                r["id"], r["attempt_id"], r["question_id"], r["selected_index"], r["is_correct"],
+                r["response_seconds"] if "response_seconds" in ans_cols else 0,
+                r["answered_at"],
+            ),
         )
 
     # 6. Violations

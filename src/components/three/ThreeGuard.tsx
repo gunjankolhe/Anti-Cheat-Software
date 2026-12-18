@@ -7,16 +7,21 @@ export interface ThreeEnv {
   isHidden: boolean;
 }
 
+let webglSupport: boolean | undefined;
+
+// Probed once: each probe creates a WebGL context, and the resize handler used to call this
+// on every resize event, exhausting the browser's context limit and killing live 3D canvases.
 function detectWebGL(): boolean {
+  if (webglSupport !== undefined) return webglSupport;
   try {
     const canvas = document.createElement('canvas');
-    return !!(
-      window.WebGLRenderingContext &&
-      (canvas.getContext('webgl2') || canvas.getContext('webgl'))
-    );
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    webglSupport = !!(window.WebGLRenderingContext && gl);
+    (gl as WebGLRenderingContext | null)?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch {
-    return false;
+    webglSupport = false;
   }
+  return webglSupport;
 }
 
 export function useThreeEnvironment(): ThreeEnv {

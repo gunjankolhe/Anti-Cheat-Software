@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
@@ -53,7 +53,11 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const [createOpen, setCreateOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
-  const [timelineAttempt, setTimelineAttempt] = useState<AttemptInfo | null>(null);
+  // Store the id, not a snapshot, so the timeline modal keeps updating with live polling.
+  const [timelineAttemptId, setTimelineAttemptId] = useState<number | null>(null);
+  const setTimelineAttempt = (a: AttemptInfo | null) => setTimelineAttemptId(a ? a.id : null);
+  const selectedQuizIdRef = useRef<number | null>(null);
+  selectedQuizIdRef.current = selectedQuizId;
 
   // Create Quiz form
   const [newTitle, setNewTitle] = useState('');
@@ -133,6 +137,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       const res = await fetch(`/api/instructor/quizzes/${qid}/details`, { headers: headers() });
       if (!res.ok) return;
       const data = await res.json();
+      if (selectedQuizIdRef.current !== qid) return; // user switched quiz meanwhile
       setQuizDetails(data);
     },
     [headers]
@@ -143,6 +148,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       const res = await fetch(`/api/instructor/quizzes/${qid}/monitor`, { headers: headers() });
       if (!res.ok) return;
       const data: MonitorData = await res.json();
+      if (selectedQuizIdRef.current !== qid) return; // stale response for a previous quiz
       setMonitor(data);
     },
     [headers]
@@ -173,7 +179,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     loadQuizDetails(selectedQuizId);
     refreshMonitor(selectedQuizId);
     const id = window.setInterval(() => {
-      refreshMonitor(selectedQuizId);
+      if (!document.hidden) refreshMonitor(selectedQuizId).catch(() => undefined);
     }, 2000);
     return () => window.clearInterval(id);
   }, [authed, selectedQuizId, loadQuizDetails, refreshMonitor]);
@@ -220,7 +226,8 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       setSelectedQuizId(created.id);
       setActiveTab('questions');
     } else {
-      notify('Could not create quiz', 'error');
+      const err = await res.json().catch(() => ({}));
+      notify(err.error || 'Could not create quiz', 'error');
     }
   };
 
@@ -254,6 +261,9 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       notify(`Quiz is now ${status.toUpperCase()}`, 'success');
       await loadQuizDetails(selectedQuizId);
       await loadQuizzes();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      notify(err.error || 'Could not change quiz status', 'error');
     }
   };
 
@@ -306,7 +316,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       const res = await fetch(`/api/instructor/quizzes/${selectedQuizId}/questions`, {
         method: 'POST',
         headers: headers(),
-        body: JSON.stringify({ questions: parsed }),
+        body: JSON.stringify({ questions: Array.isArray(parsed) ? parsed : [parsed] }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -364,6 +374,8 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     if (res.ok) {
       notify(`Action '${action}' applied`, 'success');
       refreshMonitor(selectedQuizId);
+    } else {
+      notify(`Could not apply '${action}'`, 'error');
     }
   };
 
@@ -390,7 +402,8 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     a.href = url;
     a.download = `quiz_${quizDetails.quiz.join_code}_results.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    // Revoking synchronously can cancel the download in Firefox/Safari.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -465,6 +478,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const submittedCount = attempts.filter((a) => a.status === 'submitted').length;
   const lockedCount = attempts.filter((a) => a.status === 'locked').length;
   const joinUrl = currentQuiz ? `${joinBaseUrl}/?code=${currentQuiz.join_code}` : '';
+  const timelineAttempt = attempts.find((a) => a.id === timelineAttemptId) ?? null;
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 px-4 pb-24 pt-6 md:pb-16">
