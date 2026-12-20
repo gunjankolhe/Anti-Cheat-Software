@@ -1696,7 +1696,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         ).fetchall()
         ans_by_qid = {a["question_id"]: dict(a) for a in answers_rows}
 
-        is_finished = attempt["status"] in ("submitted", "locked")
+        # A locked attempt can be unlocked and continued, so it gets no answer key while the quiz runs.
+        is_finished = attempt["status"] == "submitted" or (
+            attempt["status"] == "locked" and quiz["status"] == "ended"
+        )
         questions_out = []
         for qid in q_order:
             q = q_by_id.get(qid)

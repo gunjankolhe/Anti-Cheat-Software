@@ -249,6 +249,12 @@ def test_violation_logging_and_auto_lock(test_server):
     assert v3["locked"] is True
     assert v3["status"] == "locked"
 
+    # They may be unlocked and continue, so the answer key must not be sent yet.
+    _, _, seen = http_req(test_server, "/api/student/attempt", headers={"X-Session-Token": tok})
+    assert seen["attempt"]["status"] == "locked"
+    assert seen["attempt"]["score"] is None
+    assert all("correct_index" not in q and "explanation" not in q for q in seen["questions"])
+
 
 def test_delete_student_allows_reattempt(test_server):
     _, _, joined = http_req(
