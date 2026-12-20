@@ -20,12 +20,21 @@
     outline-offset: 2px;
   }
 
+  ::selection {
+    @apply bg-ink text-white;
+  }
+
+  /* Browsers tint autofilled fields blue or yellow. */
+  input:-webkit-autofill {
+    box-shadow: inset 0 0 0 100px theme('colors.surface');
+  }
+
   .on-ink :focus-visible {
     outline-color: #ffffff;
   }
 
   dialog::backdrop {
-    background: rgb(23 35 63 / 0.55);
+    background: rgb(0 0 0 / 0.55);
   }
 }
 
