@@ -359,14 +359,14 @@ export const StudentPortal: React.FC<Props> = ({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!guardActiveRef.current) return;
+      if (screen !== 'exam') return;
       const k = e.key.toLowerCase();
       const blocked =
         e.key === 'F12' ||
         e.key === 'PrintScreen' ||
         ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'u', 's', 'p', 'a'].includes(k)) ||
         ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(k));
-      if (blocked) {
+      if (blocked && guardActiveRef.current) {
         e.preventDefault();
         reportViolation('BLOCKED_SHORTCUT', `Pressed restricted key (${e.key})`, 'high');
         return;
@@ -412,7 +412,7 @@ export const StudentPortal: React.FC<Props> = ({
       document.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [reportViolation, selectOption, violationModal.open, confirmOpen, sheetOpen]);
+  }, [screen, reportViolation, selectOption, violationModal.open, confirmOpen, sheetOpen]);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
