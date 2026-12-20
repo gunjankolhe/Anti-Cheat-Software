@@ -142,6 +142,7 @@ export function App() {
             initialCode={initialCode}
             onExamModeChange={setInExam}
             notify={notify}
+            isDark={isDark}
           />
         ) : (
           <InstructorConsole notify={notify} />

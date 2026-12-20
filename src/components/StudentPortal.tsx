@@ -16,14 +16,13 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
 import {
-  HeroFallback,
   LazyThreeWrapper,
   ResultBadgeFallback,
 } from '@/components/three/ThreeGuard';
+import PixelBlast from '@/components/PixelBlast';
 import { cn } from '@/lib/utils';
 import type { Question, Quiz, AttemptInfo, StudentAttemptPayload } from '@/types';
 
-const HeroScene = React.lazy(() => import('@/components/three/HeroScene'));
 const ResultBadge3D = React.lazy(() => import('@/components/three/ResultBadge3D'));
 
 type StudentScreen = 'join' | 'briefing' | 'exam' | 'result';
@@ -32,6 +31,7 @@ interface Props {
   initialCode?: string;
   onExamModeChange: (inExam: boolean) => void;
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+  isDark?: boolean;
 }
 
 function getDeviceFingerprint(): string {
@@ -59,6 +59,7 @@ export const StudentPortal: React.FC<Props> = ({
   initialCode = '',
   onExamModeChange,
   notify,
+  isDark = true,
 }) => {
   const [screen, setScreen] = useState<StudentScreen>('join');
   const [joinCode, setJoinCode] = useState(initialCode.toUpperCase());
@@ -547,11 +548,24 @@ export const StudentPortal: React.FC<Props> = ({
                 for instructors.
               </p>
 
-              {/* Lazy-loaded 3D Hero Canvas (desktop rich, mobile simplified, CSS/SVG fallback) */}
-              <div className="h-52 w-full sm:h-64 lg:h-72">
-                <LazyThreeWrapper fallback={<HeroFallback />}>
-                  <HeroScene />
-                </LazyThreeWrapper>
+              {/* Interactive PixelBlast Hero Canvas */}
+              <div className="relative h-52 w-full overflow-hidden rounded-2xl border border-hairline bg-surface-low sm:h-64 lg:h-72">
+                <PixelBlast
+                  variant="square"
+                  pixelSize={3}
+                  color={isDark ? '#E6C188' : '#7B591C'}
+                  accentColor={isDark ? '#75DAA8' : '#006D48'}
+                  patternScale={2}
+                  patternDensity={1}
+                  softness={0.6}
+                  glow={0.4}
+                  twinkle={0.25}
+                  drift={0.2}
+                  hoverEffect="reveal"
+                  enableRipples
+                  edgeFade={0.25}
+                  lightMode={!isDark}
+                />
               </div>
             </div>
 
