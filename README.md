@@ -18,13 +18,12 @@ Colleges and universities frequently run quick classroom quizzes, lab evaluation
 
 ## Key Features
 
-- **Cross-Device Responsive UI:** Split-screen hero + join flow on laptops/desktops (`1280px`–`1920px`), collapsing cleanly to a single-column touch interface with bottom navigation on phones (`360px`+).
+- **Responsive UI modelled on the OMR answer sheet:** Students mark bubbles on a live answer sheet beside the question. On phones the sheet opens from the bottom bar, and the instructor roster becomes stacked rows.
 - **Zero-Install Anti-Cheat Engine:** Monitors tab/app switching, window focus loss, fullscreen exits, split-screen resizing, clipboard/shortcut/context-menu abuse, 3-finger screenshot gestures, and multi-device login attempts.
 - **Integrity Risk Score (0–100) & Timeline:** Weighted risk scoring with risk-ranked student badges (`Clean`, `Low Risk`, `Moderate Risk`, `High Risk`) and a per-student timestamped violation timeline.
-- **Live Instructor Command Center:** 2-second live roster, 3D integrity gauge, one-click **Unlock / Force Submit / Lock / Delete (Re-attempt)** controls, and CSV export.
+- **Live Instructor Console:** 2-second live roster, class risk score, one-click **Unlock / Force Submit / Lock / Delete (Re-attempt)** controls, and CSV export.
 - **Multi-Format Question Authoring:** Interactive question builder with live student preview, plus bulk import from **Word (`.docx`)**, **Excel (`.xlsx`)**, **CSV (`.csv`)**, and **JSON**.
 - **Per-Question Analytics:** Difficulty classification (`Easy`, `Medium`, `Hard`), average answer time, accuracy bars, and per-student correct/wrong breakdown.
-- **Lazy-Loaded Procedural 3D Visuals:** `@react-three/fiber` hero shield, live integrity gauge, and result badge with automatic CSS/SVG fallbacks (and **zero 3D/canvas** loaded during active quiz-taking).
 
 ---
 
@@ -37,7 +36,7 @@ flowchart LR
     B -->|Parameterized SQL| DB[("SQLite (Local)<br/>PostgreSQL (Production)")]
 ```
 
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, `shadcn/ui`-style primitives, Framer Motion, Lucide React, `@react-three/fiber` + `@react-three/drei` (lazy-loaded).
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Lucide React.
 - **Backend:** Python 3 `ThreadingHTTPServer` (`backend/app.py`, `backend/db.py`, `server.py`, plus `api/index.py` for Vercel).
 - **Database:** SQLite (`quiz_platform.db`) locally; PostgreSQL (Render / Neon / Supabase via `DATABASE_URL`) in production, with indexed `join_code`, `quiz_id`, and `session_token` columns.
 

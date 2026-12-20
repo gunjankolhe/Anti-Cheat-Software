@@ -1,30 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  Camera,
-  CheckCircle2,
-  Clock,
-  Lock,
-  ShieldAlert,
-  ShieldCheck,
-  Trash2,
-  User,
-  XCircle,
-} from 'lucide-react';
-import { Badge, Button, Card, Input } from '@/components/ui/primitives';
-import {
-  HeroFallback,
-  LazyThreeWrapper,
-  ResultBadgeFallback,
-} from '@/components/three/ThreeGuard';
-import { cn } from '@/lib/utils';
+import { AnswerSheet, isAnswered } from '@/components/AnswerSheet';
+import { Bubble, Button, ConfirmModal, Field, Input, Modal } from '@/components/ui/primitives';
+import { cn, eventLabel, LETTERS, plural } from '@/lib/utils';
 import type { Question, Quiz, AttemptInfo, StudentAttemptPayload } from '@/types';
-
-const HeroScene = React.lazy(() => import('@/components/three/HeroScene'));
-const ResultBadge3D = React.lazy(() => import('@/components/three/ResultBadge3D'));
 
 type StudentScreen = 'join' | 'briefing' | 'exam' | 'result';
 
@@ -83,6 +61,9 @@ export const StudentPortal: React.FC<Props> = ({
     max: number;
   }>({ open: false, reason: '', count: 0, max: 3 });
 
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+
   const guardActiveRef = useRef(false);
   const lastViolationAtRef = useRef(0);
   const baselineSizeRef = useRef({ w: 0, h: 0 });
@@ -137,6 +118,8 @@ export const StudentPortal: React.FC<Props> = ({
       if (data.attempt.status === 'submitted' || data.attempt.status === 'locked') {
         stopProctoring();
         setViolationModal((v) => ({ ...v, open: false }));
+        setConfirmOpen(false);
+        setSheetOpen(false);
         setScreen('result');
         return;
       }
@@ -167,47 +150,26 @@ export const StudentPortal: React.FC<Props> = ({
     }
   }, [loadPayload, stopProctoring]);
 
-  const submitExam = useCallback(
-    async (auto = false) => {
-      const tok = sessionTokenRef.current;
-      if (!tok) return;
-      if (!auto) {
-        const unanswered = questionsRef.current.filter(
-          (q) => q.selected_index === null || q.selected_index === undefined
-        ).length;
-        if (unanswered > 0) {
-          // A native confirm() can blur the window; don't let that count as a strike.
-          const wasGuarded = guardActiveRef.current;
-          guardActiveRef.current = false;
-          const ok = window.confirm(`You have ${unanswered} unanswered question(s). Submit anyway?`);
-          if (!ok) {
-            window.setTimeout(() => {
-              guardActiveRef.current = wasGuarded;
-            }, 400);
-            return;
-          }
-        }
+  // loadPayload stops proctoring once the server confirms; a failed submit stays proctored.
+  const submitExam = useCallback(async () => {
+    const tok = sessionTokenRef.current;
+    if (!tok) return;
+    try {
+      const res = await fetch('/api/student/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Session-Token': tok },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data.error || 'Could not submit. Try again.', 'error');
+        return;
       }
-      stopProctoring();
-      try {
-        const res = await fetch('/api/student/submit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Session-Token': tok },
-          body: JSON.stringify({}),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          notify(data.error || 'Failed to submit exam', 'error');
-          await refreshAttemptAndShowResults();
-          return;
-        }
-        loadPayload(data as StudentAttemptPayload, false);
-      } catch {
-        notify('Failed to submit exam', 'error');
-      }
-    },
-    [loadPayload, notify, refreshAttemptAndShowResults, stopProctoring]
-  );
+      loadPayload(data as StudentAttemptPayload, false);
+    } catch {
+      notify('Could not submit. Check your connection and try again.', 'error');
+    }
+  }, [loadPayload, notify]);
 
   // Countdown Timer when in exam. Derived from a fixed deadline so throttled background
   // timers can't drift, and the auto-submit side effect stays out of the state updater.
@@ -220,7 +182,7 @@ export const StudentPortal: React.FC<Props> = ({
       if (left <= 0 && !fired) {
         fired = true;
         window.clearInterval(id);
-        submitExam(true);
+        submitExam();
       }
     }, 1000);
     return () => window.clearInterval(id);
@@ -279,7 +241,7 @@ export const StudentPortal: React.FC<Props> = ({
         }
         setViolationModal({
           open: true,
-          reason: `${eventType}: ${details}`,
+          reason: eventLabel(eventType),
           count: data.violation_count,
           max: data.max_violations,
         });
@@ -409,7 +371,8 @@ export const StudentPortal: React.FC<Props> = ({
         reportViolation('BLOCKED_SHORTCUT', `Pressed restricted key (${e.key})`, 'high');
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey || violationModal.open) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || violationModal.open || confirmOpen || sheetOpen)
+        return;
       const q = questionsRef.current[currentIndexRef.current];
       if (!q) return;
 
@@ -449,7 +412,7 @@ export const StudentPortal: React.FC<Props> = ({
       document.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [reportViolation, selectOption, violationModal.open]);
+  }, [reportViolation, selectOption, violationModal.open, confirmOpen, sheetOpen]);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -536,620 +499,426 @@ export const StudentPortal: React.FC<Props> = ({
   };
 
   const currentQ = questions[currentIndex];
-  const answeredCount = questions.filter(
-    (q) => q.selected_index !== null && q.selected_index !== undefined
-  ).length;
-  const mins = Math.floor(remainingSeconds / 60);
-  const secs = remainingSeconds % 60;
-  const timerStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const isLast = currentIndex === questions.length - 1;
+  const unanswered = questions.flatMap((q, i) => (isAnswered(q) ? [] : [i + 1]));
+  const answeredCount = questions.length - unanswered.length;
+  const timerStr = [Math.floor(remainingSeconds / 60), remainingSeconds % 60]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
+  const jumpTo = (index: number) => {
+    setCurrentIndex(index);
+    setSheetOpen(false);
+  };
 
   return (
-    <div
-      className={cn(
-        'mx-auto w-full px-4 pb-24 pt-6 transition-all duration-300 md:pb-16',
-        screen === 'join'
-          ? 'max-w-[1440px]'
-          : screen === 'exam'
-          ? 'max-w-6xl'
-          : 'max-w-2xl'
-      )}
-    >
-      <AnimatePresence mode="wait">
-        {/* 1. SPLIT-SCREEN LANDING & JOIN SCREEN */}
-        {screen === 'join' && (
-          <motion.div
-            key="join"
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.1fr_480px] xl:gap-12"
-          >
-            {/* Left Hero Showcase */}
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="live">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  Campus Ecosystem
-                </Badge>
-                <Badge variant="cyan">Zero-Install Proctoring</Badge>
-              </div>
-              <h1 className="fluid-h1 font-extrabold tracking-tight text-white">
-                Fair, Live-Proctored Quizzes on{' '}
-                <span className="bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">
-                  Any Phone or Laptop
-                </span>
-              </h1>
-              <p className="max-w-xl text-sm text-slate-300 sm:text-base">
-                ProctorPulse locks sessions to a single device, monitors tab switching, fullscreen
-                exits, split-screen resizing, and computes a real-time 0–100 Integrity Risk Score
-                for instructors.
-              </p>
+    <>
+      {screen === 'join' && (
+        <div className="grid flex-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <section className="px-4 py-8 sm:px-10 lg:order-2 lg:px-16 lg:pt-24">
+            <form onSubmit={handleJoin} className="mx-auto w-full max-w-md space-y-5 lg:mx-0">
+              <h1 className="text-3xl">Join your quiz</h1>
 
-              {/* Lazy-loaded 3D Hero Canvas (desktop rich, mobile simplified, CSS/SVG fallback) */}
-              <div className="h-52 w-full sm:h-64 lg:h-72">
-                <LazyThreeWrapper fallback={<HeroFallback />}>
-                  <HeroScene />
-                </LazyThreeWrapper>
-              </div>
-            </div>
-
-            {/* Right Join Card */}
-            <Card className="tilt-card">
-              <h2 className="fluid-h2 font-extrabold tracking-tight text-white">Join Your Quiz</h2>
-              <p className="mt-1 mb-5 text-sm text-slate-400">
-                Enter the room code from your instructor. Your session will be locked to this
-                device.
-              </p>
-
-              <form onSubmit={handleJoin} className="space-y-4">
-                {/* Optional Profile Photo */}
-                <div className="flex items-center gap-4 rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-3">
-                  <label
-                    htmlFor="avatarInput"
-                    className="grid h-14 w-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border-2 border-indigo-500/50 bg-indigo-500/15 text-indigo-300"
-                  >
-                    {avatarData ? (
-                      <img src={avatarData} alt="Avatar" className="h-full w-full object-cover" />
-                    ) : (
-                      <User className="h-6 w-6" />
-                    )}
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label
-                      htmlFor="avatarInput"
-                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-xs font-semibold text-slate-200 hover:bg-white/[0.11]"
-                    >
-                      <Camera className="h-3.5 w-3.5" />
-                      Upload Photo (Optional)
-                    </label>
-                    {avatarData && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setAvatarData('')}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Remove
-                      </Button>
-                    )}
-                    <p className="w-full text-xs text-slate-400">
-                      Shown on your instructor&apos;s live roster
-                    </p>
-                  </div>
+              <Field label="Room code">
+                <span className="code-boxes block">
                   <input
-                    id="avatarInput"
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleAvatarChange}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="joinCodeInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
-                    Room Code
-                  </label>
-                  <Input
-                    id="joinCodeInput"
                     value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    onChange={(e) => setJoinCode(e.target.value.replace(/\s/g, '').toUpperCase())}
+                    maxLength={6}
+                    required
+                    autoFocus={!initialCode}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    className="font-mono text-2xl font-semibold uppercase"
+                  />
+                </span>
+              </Field>
+
+              <Field label="Full name">
+                <Input
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value.toUpperCase())}
+                  required
+                  maxLength={120}
+                  autoComplete="name"
+                />
+              </Field>
+
+              <div className="grid grid-cols-3 gap-3">
+                <Field label="Division">
+                  <Input
+                    value={division}
+                    onChange={(e) => setDivision(e.target.value.toUpperCase())}
                     maxLength={10}
                     required
-                    autoComplete="off"
-                    className="min-h-[44px] text-center font-mono text-lg font-bold tracking-[0.2em] uppercase"
                   />
-                </div>
-
-                <div>
-                  <label htmlFor="studentNameInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
-                    Full Name
-                  </label>
+                </Field>
+                <Field label="Batch">
                   <Input
-                    id="studentNameInput"
-                    value={studentName}
-                    onChange={(e) => setStudentName(e.target.value.toUpperCase())}
+                    value={batch}
+                    onChange={(e) => setBatch(e.target.value.toUpperCase())}
+                    maxLength={10}
                     required
-                    className="min-h-[44px] uppercase"
                   />
-                </div>
-
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label htmlFor="studentDivInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
-                      Division
-                    </label>
-                    <Input
-                      id="studentDivInput"
-                      value={division}
-                      onChange={(e) => setDivision(e.target.value.toUpperCase())}
-                      maxLength={10}
-                      required
-                      className="min-h-[44px] uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="studentBatchInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
-                      Batch
-                    </label>
-                    <Input
-                      id="studentBatchInput"
-                      value={batch}
-                      onChange={(e) => setBatch(e.target.value.toUpperCase())}
-                      maxLength={10}
-                      required
-                      className="min-h-[44px] uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="studentRollInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
-                      Roll No.
-                    </label>
-                    <Input
-                      id="studentRollInput"
-                      value={rollNo}
-                      onChange={(e) => setRollNo(e.target.value.toUpperCase())}
-                      maxLength={20}
-                      required
-                      className="min-h-[44px] uppercase"
-                    />
-                  </div>
-                </div>
-
-                <Button type="submit" size="lg" className="min-h-[48px]" disabled={joining}>
-                  {joining ? 'Verifying...' : 'Verify & Continue'}
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </form>
-            </Card>
-          </motion.div>
-        )}
-
-        {/* 2. PRE-FLIGHT BRIEFING */}
-        {screen === 'briefing' && quiz && (
-          <motion.div
-            key="briefing"
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-          >
-            <Card>
-              <Badge variant="draft" className="mb-3">
-                <ShieldAlert className="h-3.5 w-3.5" /> Integrity Shield Ready
-              </Badge>
-              <h2 className="text-2xl font-extrabold text-white">{quiz.title}</h2>
-              <p className="mt-1 mb-5 text-sm text-slate-400">
-                {quiz.description || 'Answer all questions before the timer expires.'}
-              </p>
-
-              <div className="mb-5 grid grid-cols-3 gap-3">
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
-                    Questions
-                  </span>
-                  <span className="font-mono text-xl font-extrabold text-white">
-                    {questions.length}
-                  </span>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
-                    Time Limit
-                  </span>
-                  <span className="font-mono text-xl font-extrabold text-cyan-400">
-                    {quiz.time_limit_minutes}m
-                  </span>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
-                    Max Strikes
-                  </span>
-                  <span className="font-mono text-xl font-extrabold text-rose-400">
-                    {quiz.max_violations}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mb-6 rounded-xl border border-rose-500/30 bg-rose-500/[0.08] p-4">
-                <h3 className="mb-2 text-sm font-bold text-rose-300">Strict Anti-Cheat Rules</h3>
-                <ul className="list-disc space-y-1.5 pl-4 text-xs text-slate-300">
-                  <li>
-                    <strong>No Tab / App Switching:</strong> Leaving this screen triggers an instant
-                    strike.
-                  </li>
-                  <li>
-                    <strong>No Split-Screen / Resize:</strong> Keep your browser fullscreen.
-                  </li>
-                  <li>
-                    <strong>No Copy / Paste / Screenshots:</strong> Text selection, context menus,
-                    3-finger gestures, and DevTools shortcuts are blocked.
-                  </li>
-                  <li>
-                    <strong>Single Device Lock:</strong> Joining from another device flags your
-                    attempt.
-                  </li>
-                </ul>
-              </div>
-
-              <Button size="lg" onClick={beginExamSession}>
-                Enter Fullscreen &amp; Start Exam
-              </Button>
-            </Card>
-          </motion.div>
-        )}
-
-        {/* 3. ACTIVE EXAM */}
-        {screen === 'exam' && quiz && attempt && currentQ && (
-          <motion.div
-            key="exam"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="no-select space-y-4"
-          >
-            {/* Dynamic Identity Watermark */}
-            <div className="exam-watermark" aria-hidden="true">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <span key={i}>
-                  {attempt.student_name} • {attempt.student_id}
-                </span>
-              ))}
-            </div>
-
-            {/* HUD */}
-            <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Badge variant="live">
-                  <ShieldCheck className="h-3.5 w-3.5" /> PROCTORED
-                </Badge>
-                <Badge
-                  variant={
-                    attempt.violation_count >= quiz.max_violations - 1 &&
-                    attempt.violation_count > 0
-                      ? 'danger'
-                      : attempt.violation_count > 0
-                      ? 'draft'
-                      : 'info'
-                  }
-                >
-                  Strikes: {attempt.violation_count}/{quiz.max_violations}
-                </Badge>
-              </div>
-              <Badge
-                variant={remainingSeconds <= 60 ? 'danger' : 'cyan'}
-                className={cn('text-sm', remainingSeconds <= 60 && 'animate-pulse')}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                {timerStr}
-              </Badge>
-            </Card>
-
-            {/* Progress Bar */}
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-300"
-                style={{ width: `${Math.round((answeredCount / questions.length) * 100)}%` }}
-              />
-            </div>
-
-            {/* Responsive Exam Grid (Phone 1 col, Laptop 2 col) */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
-              <div className="space-y-4">
-                <Card>
-                  <div className="mb-3 flex items-center justify-between text-xs font-semibold text-slate-400">
-                    <span>
-                      Question {currentIndex + 1} of {questions.length}
-                    </span>
-                    <span className="font-mono text-cyan-400">{currentQ.points} pts</span>
-                  </div>
-                  <h2 className="mb-5 text-lg font-bold leading-snug text-white">
-                    {currentQ.prompt}
-                  </h2>
-
-                  <div className="space-y-2.5">
-                    {currentQ.options.map((opt, idx) => {
-                      const selected = currentQ.selected_index === idx;
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => selectOption(currentQ.id, idx)}
-                          className={cn(
-                            'flex w-full items-center gap-3 rounded-xl border p-3.5 text-left text-sm transition-all',
-                            selected
-                              ? 'border-indigo-500 bg-indigo-500/20 text-white ring-2 ring-indigo-500/30'
-                              : 'border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.07]'
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              'grid h-7 w-7 shrink-0 place-items-center rounded-lg font-mono text-xs font-bold',
-                              selected ? 'bg-indigo-500 text-white' : 'bg-white/10 text-slate-300'
-                            )}
-                          >
-                            {letters[idx] || idx + 1}
-                          </span>
-                          <span>{opt}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </Card>
-
-                <div className="flex items-center justify-between gap-3">
-                  <Button
-                    variant="ghost"
-                    disabled={currentIndex === 0}
-                    onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-                  >
-                    <ArrowLeft className="h-4 w-4" /> Previous
-                  </Button>
-                  <div className="flex flex-wrap justify-center gap-1.5 lg:hidden">
-                    {questions.map((item, idx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setCurrentIndex(idx)}
-                        className={cn(
-                          'h-2.5 w-2.5 rounded-full transition',
-                          idx === currentIndex
-                            ? 'scale-125 bg-indigo-500'
-                            : item.selected_index !== null && item.selected_index !== undefined
-                            ? 'bg-cyan-400'
-                            : 'bg-white/20'
-                        )}
-                      />
-                    ))}
-                  </div>
-                  <Button
-                    disabled={currentIndex === questions.length - 1}
-                    onClick={() =>
-                      setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))
-                    }
-                  >
-                    Next <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-
-              {/* Laptop Question Palette */}
-              <Card className="h-fit p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-white">Question Palette</h4>
-                  <span className="font-mono text-xs text-slate-400">
-                    {answeredCount}/{questions.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-5 gap-2">
-                  {questions.map((item, idx) => {
-                    const isAns =
-                      item.selected_index !== null && item.selected_index !== undefined;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setCurrentIndex(idx)}
-                        className={cn(
-                          'h-9 rounded-lg border font-mono text-xs font-bold transition',
-                          idx === currentIndex
-                            ? 'border-indigo-500 bg-indigo-500 text-white shadow-md shadow-indigo-500/30'
-                            : isAns
-                            ? 'border-cyan-500/40 bg-cyan-500/20 text-cyan-300'
-                            : 'border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08]'
-                        )}
-                      >
-                        {idx + 1}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-3 hidden border-t border-white/10 pt-3 text-center text-[11px] text-slate-400 lg:block">
-                  Keys: <code className="rounded bg-white/10 px-1">A-D</code> /{' '}
-                  <code className="rounded bg-white/10 px-1">1-4</code> answer ·{' '}
-                  <code className="rounded bg-white/10 px-1">←</code>/
-                  <code className="rounded bg-white/10 px-1">→</code> move
-                </p>
-                <Button
-                  variant="success"
-                  size="lg"
-                  className="mt-4"
-                  onClick={() => submitExam(false)}
-                >
-                  Finish &amp; Submit Exam
-                </Button>
-              </Card>
-            </div>
-          </motion.div>
-        )}
-
-        {/* 4. RESULTS SCREEN */}
-        {screen === 'result' && attempt && (
-          <motion.div
-            key="result"
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
-            <Card className="tilt-card">
-              <div className="mb-5 text-center">
-                <LazyThreeWrapper
-                  fallback={
-                    <ResultBadgeFallback
-                      pct={Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}
-                    />
-                  }
-                >
-                  <ResultBadge3D
-                    pct={Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}
-                    locked={attempt.status === 'locked'}
+                </Field>
+                <Field label="Roll no.">
+                  <Input
+                    value={rollNo}
+                    onChange={(e) => setRollNo(e.target.value.toUpperCase())}
+                    maxLength={20}
+                    required
                   />
-                </LazyThreeWrapper>
-                {attempt.status === 'locked' ? (
-                  <Badge variant="danger" className="mb-2">
-                    <Lock className="h-3.5 w-3.5" /> Exam Locked
-                  </Badge>
-                ) : attempt.violation_count === 0 ? (
-                  <Badge variant="live" className="mb-2">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Verified Clean Attempt
-                  </Badge>
-                ) : (
-                  <Badge variant="draft" className="mb-2">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Flagged ({attempt.violation_count}{' '}
-                    Strikes)
-                  </Badge>
+                </Field>
+              </div>
+
+              <div className="flex min-h-11 items-center gap-3 text-sm">
+                {avatarData && (
+                  <img src={avatarData} alt="Your photo" className="h-11 w-11 rounded object-cover" />
                 )}
-                <h2 className="text-2xl font-extrabold text-white">
-                  {attempt.status === 'locked' ? 'Session Terminated' : 'Exam Submitted!'}
-                </h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  {attempt.student_name} ({attempt.student_id})
-                </p>
+                <label className="flex min-h-11 cursor-pointer items-center underline decoration-muted/50 underline-offset-4 hover:decoration-fg has-[:focus-visible]:outline has-[:focus-visible]:outline-2">
+                  {avatarData ? 'Change photo' : 'Add a photo (optional)'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={handleAvatarChange}
+                  />
+                </label>
+                {avatarData && (
+                  <Button variant="quiet" size="sm" onClick={() => setAvatarData('')}>
+                    Remove
+                  </Button>
+                )}
               </div>
 
-              <div className="mb-5 grid grid-cols-3 gap-3">
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase text-slate-400">Score</span>
-                  <span className="font-mono text-lg font-extrabold text-white">
-                    {attempt.score ?? 0}/{attempt.max_score}
-                  </span>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase text-slate-400">Accuracy</span>
-                  <span className="font-mono text-lg font-extrabold text-cyan-400">
-                    {Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}%
-                  </span>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase text-slate-400">Violations</span>
-                  <span className="font-mono text-lg font-extrabold text-rose-400">
-                    {attempt.violation_count}
-                  </span>
-                </div>
-              </div>
+              <Button type="submit" size="lg" className="w-full" disabled={joining}>
+                {joining ? 'Checking…' : 'Continue'}
+              </Button>
+            </form>
+          </section>
 
-              {attempt.status === 'locked' && (
-                <div className="mb-5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200">
-                  <strong>Exam Locked by Anti-Cheat System:</strong> You exceeded the maximum
-                  allowed violations. Contact your instructor if needed.
-                </div>
+          <section className="bg-ink px-4 py-8 text-white sm:px-10 lg:px-16 lg:pt-24">
+            <div className="max-w-sm">
+              <h2 className="text-2xl lg:text-3xl">Before you start</h2>
+              <ul className="mt-5 space-y-4 text-ink-soft">
+                <li>Your clock starts as soon as you join, so have your roll number ready.</li>
+                <li>
+                  Stay on the exam page in full screen. Switching tabs, splitting the screen, copying
+                  or taking a screenshot counts as a strike.
+                </li>
+                <li>Use one device. Joining again from a second one is reported.</li>
+                <li>Too many strikes locks the exam until your instructor unlocks it.</li>
+              </ul>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {screen === 'briefing' && quiz && attempt && (
+        <section className="mx-auto w-full max-w-xl px-4 py-8 sm:py-14">
+          <h1 className="text-3xl">{quiz.title}</h1>
+          {quiz.description && <p className="mt-2 text-muted">{quiz.description}</p>}
+
+          <dl className="mt-6 border-t border-line">
+            {[
+              ['Candidate', attempt.student_name],
+              ['Roll no.', attempt.roll_no || attempt.student_id],
+              ['Division and batch', [attempt.division, attempt.batch].filter(Boolean).join(', ')],
+              ['Questions', questions.length],
+              ['Time', `${plural(quiz.time_limit_minutes, 'minute')}, already running`],
+              ['Exam locks at', plural(quiz.max_violations, 'strike')],
+            ].map(
+              ([term, value]) =>
+                value && (
+                  <div key={term} className="flex justify-between gap-6 border-b border-line py-3">
+                    <dt className="text-muted">{term}</dt>
+                    <dd className="min-w-0 break-words text-right font-medium">{value}</dd>
+                  </div>
+                )
+            )}
+          </dl>
+
+          <p className="mt-6 text-muted">
+            The exam opens in full screen. Leaving it, switching tabs or apps, resizing the window,
+            copying and screenshots each count as a strike, and your instructor sees them live.
+          </p>
+          <Button size="lg" className="mt-6 w-full sm:w-auto" onClick={beginExamSession}>
+            Start exam in full screen
+          </Button>
+        </section>
+      )}
+
+      {screen === 'exam' && quiz && attempt && currentQ && (
+        <div className="no-select flex min-h-dvh flex-col bg-surface">
+          <div className="exam-watermark" aria-hidden="true">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <span key={i}>
+                {attempt.student_name} {attempt.student_id}
+              </span>
+            ))}
+          </div>
+
+          <header className="on-ink sticky top-0 z-40 flex h-14 items-center gap-4 bg-ink px-4 text-white sm:gap-6 sm:px-6">
+            <p className="min-w-0 flex-1 truncate font-medium max-sm:hidden">{quiz.title}</p>
+            <p className={cn('text-sm max-sm:flex-1', attempt.violation_count > 0 ? '' : 'text-ink-soft')}>
+              {attempt.violation_count} of {quiz.max_violations} strikes
+            </p>
+            <p
+              role="timer"
+              aria-label="Time left"
+              className={cn(
+                'rounded px-2 font-mono text-2xl font-semibold tabular-nums',
+                remainingSeconds <= 60 && 'bg-white text-bad'
               )}
+            >
+              {timerStr}
+            </p>
+            <Button variant="onInk" className="max-lg:hidden" onClick={() => setConfirmOpen(true)}>
+              Submit exam
+            </Button>
+          </header>
 
-              <div className="mb-6 space-y-3">
-                {questions.map((q, idx) => {
-                  const yourAns =
-                    q.selected_index !== null && q.selected_index !== undefined
-                      ? q.options[q.selected_index]
-                      : 'No answer';
-                  const corrAns =
-                    q.correct_index !== undefined ? q.options[q.correct_index] : '';
+          <div className="mx-auto grid w-full max-w-6xl flex-1 gap-10 px-4 pb-28 pt-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:pb-10 lg:pt-10">
+            <section className="max-w-[70ch]">
+              <p className="text-sm text-muted">
+                Question {currentIndex + 1} of {questions.length}, {plural(currentQ.points, 'mark')}
+              </p>
+              <h1 className="mt-2 whitespace-pre-wrap break-words font-sans text-xl font-medium leading-relaxed">
+                {currentQ.prompt}
+              </h1>
+
+              <div className="mt-6 space-y-2.5">
+                {currentQ.options.map((opt, idx) => {
+                  const selected = currentQ.selected_index === idx;
                   return (
-                    <div
-                      key={q.id}
+                    <button
+                      key={idx}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => selectOption(currentQ.id, idx)}
                       className={cn(
-                        'rounded-xl border border-white/10 bg-white/[0.02] p-3.5 border-l-4',
-                        q.is_correct ? 'border-l-emerald-500' : 'border-l-rose-500'
+                        'flex min-h-14 w-full items-center gap-4 rounded border px-4 py-3 text-left transition-colors',
+                        selected ? 'border-ink bg-ink/[0.05]' : 'border-line hover:border-muted'
                       )}
                     >
-                      <div className="mb-1.5 flex items-start justify-between gap-2 text-sm font-bold text-white">
-                        <span>
-                          Q{idx + 1}. {q.prompt}
-                        </span>
-                        {q.is_correct ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                        ) : (
-                          <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                        )}
-                      </div>
-                      <p
-                        className={cn(
-                          'text-xs',
-                          q.is_correct ? 'text-emerald-300' : 'text-rose-300'
-                        )}
-                      >
-                        Your answer: {yourAns}
-                      </p>
-                      {!q.is_correct && corrAns && (
-                        <p className="text-xs text-emerald-300">Correct answer: {corrAns}</p>
-                      )}
-                      {q.explanation && (
-                        <p className="mt-1 text-xs text-slate-400">{q.explanation}</p>
-                      )}
-                    </div>
+                      <Bubble letter={LETTERS[idx]} filled={selected} />
+                      <span className="min-w-0 break-words">{opt}</span>
+                    </button>
                   );
                 })}
               </div>
 
-              <Button variant="ghost" size="lg" onClick={resetToJoin}>
-                Back to Home
-              </Button>
-            </Card>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* VIOLATION OVERLAY */}
-      <div aria-live="assertive" role="alert">
-      <AnimatePresence>
-        {violationModal.open && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 grid place-items-center bg-red-950/90 p-5 backdrop-blur-md"
-          >
-            <motion.div
-              initial={{ scale: 0.92 }}
-              animate={{ scale: 1 }}
-              className="w-full max-w-md rounded-2xl border-2 border-rose-500 bg-[#180909] p-7 text-center shadow-2xl"
-            >
-              <AlertTriangle className="mx-auto mb-2 h-12 w-12 text-rose-400" />
-              <h2 className="text-xl font-extrabold text-white">ANTI-CHEAT VIOLATION DETECTED</h2>
-              <p className="mt-2 text-sm text-rose-200">{violationModal.reason}</p>
-              <div className="my-4 inline-block rounded-full border border-rose-500 bg-rose-500/20 px-4 py-1 font-mono text-sm font-bold text-rose-200">
-                Strike {violationModal.count} of {violationModal.max}
+              <div className="mt-8 flex items-center gap-3 max-lg:hidden">
+                <Button
+                  variant="outline"
+                  disabled={currentIndex === 0}
+                  onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  disabled={isLast}
+                  onClick={() => setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))}
+                >
+                  Next
+                </Button>
+                <p className="ml-auto text-sm text-muted">
+                  Keys: A to {LETTERS[currentQ.options.length - 1]} to mark, left and right arrows to
+                  move
+                </p>
               </div>
-              <p className="mb-5 text-xs text-rose-300">
-                This incident has been logged to your instructor&apos;s live dashboard. Further
-                violations will lock your exam.
-              </p>
-              <Button
-                variant="danger"
-                size="lg"
-                onClick={async () => {
-                  setViolationModal((v) => ({ ...v, open: false }));
-                  try {
-                    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-                      await document.documentElement.requestFullscreen();
-                    }
-                  } catch {
-                    // ignore
-                  }
-                }}
-              >
-                Return to Exam &amp; Re-lock Screen
+            </section>
+
+            <aside className="min-w-60 max-lg:hidden">
+              <div className="sticky top-24">
+                <div className="mb-2 flex items-baseline justify-between">
+                  <h2 className="text-lg">Answer sheet</h2>
+                  <span className="text-sm text-muted">
+                    {answeredCount} of {questions.length} marked
+                  </span>
+                </div>
+                <AnswerSheet
+                  questions={questions}
+                  currentIndex={currentIndex}
+                  onJump={setCurrentIndex}
+                  className="max-h-[calc(100dvh-11rem)]"
+                />
+              </div>
+            </aside>
+          </div>
+
+          <nav
+            aria-label="Questions"
+            className="fixed inset-x-0 bottom-0 z-40 flex gap-2 border-t border-line bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:hidden"
+          >
+            <Button
+              variant="outline"
+              size="lg"
+              className="px-4"
+              disabled={currentIndex === 0}
+              onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="quiet"
+              size="lg"
+              className="flex-1 bg-sheet px-2 text-sheet-ink hover:bg-sheet-line/60"
+              onClick={() => setSheetOpen(true)}
+            >
+              Sheet {answeredCount}/{questions.length}
+            </Button>
+            {isLast ? (
+              <Button size="lg" className="px-5" onClick={() => setConfirmOpen(true)}>
+                Finish
               </Button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      </div>
-    </div>
+            ) : (
+              <Button
+                size="lg"
+                className="px-7"
+                onClick={() => setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))}
+              >
+                Next
+              </Button>
+            )}
+          </nav>
+        </div>
+      )}
+
+      {screen === 'result' && attempt && (
+        <section className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-14">
+          <h1 className="text-2xl">
+            {attempt.status === 'locked' ? 'Your exam is locked' : 'Exam submitted'}
+          </h1>
+          <p className="mt-1 text-muted">
+            {attempt.student_name}, {attempt.student_id}
+          </p>
+
+          {attempt.score !== null && (
+            <>
+          <p className="mt-6 font-display text-6xl font-semibold tabular-nums">
+            {attempt.score ?? 0}
+            <span className="text-3xl text-muted"> / {attempt.max_score}</span>
+          </p>
+          <p className="mt-2">
+            {questions.filter((q) => q.is_correct).length} of {questions.length} correct,{' '}
+            {attempt.violation_count === 0
+              ? 'no strikes'
+              : plural(attempt.violation_count, 'strike')}
+          </p>
+            </>
+          )}
+
+          {attempt.status === 'locked' && (
+            <p className="mt-5 rounded bg-bad/10 p-4 text-bad">
+              You reached the strike limit or your instructor locked the exam. If they unlock it, join
+              again from this device to continue.
+            </p>
+          )}
+
+          {attempt.score !== null && (
+            <>
+          <h2 className="mt-10 text-xl">Your answers</h2>
+          <ol className="mt-3 border-t border-line">
+            {questions.map((q, idx) => (
+              <li key={q.id} className="flex gap-4 border-b border-line py-5">
+                <span className="w-6 shrink-0 text-right font-mono font-medium text-muted">
+                  {idx + 1}
+                </span>
+                <div className="min-w-0 space-y-1.5">
+                  <p className="whitespace-pre-wrap break-words font-medium">{q.prompt}</p>
+                  {isAnswered(q) ? (
+                    <p className={cn('break-words', q.is_correct ? 'text-good' : 'text-bad')}>
+                      {q.is_correct ? 'Correct' : 'Wrong'}: {q.options[q.selected_index!]}
+                    </p>
+                  ) : (
+                    <p className="text-muted">Not answered</p>
+                  )}
+                  {!q.is_correct && q.correct_index !== undefined && (
+                    <p className="break-words">Answer: {q.options[q.correct_index]}</p>
+                  )}
+                  {q.explanation && (
+                    <p className="break-words text-sm text-muted">{q.explanation}</p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+            </>
+          )}
+
+          <Button variant="outline" className="mt-8" onClick={resetToJoin}>
+            {attempt.status === 'locked' ? 'Join again' : 'Join another quiz'}
+          </Button>
+        </section>
+      )}
+
+      <Modal open={sheetOpen} onClose={() => setSheetOpen(false)} title="Answer sheet">
+        <AnswerSheet
+          questions={questions}
+          currentIndex={currentIndex}
+          onJump={jumpTo}
+          className="max-h-[55dvh]"
+        />
+        <Button
+          size="lg"
+          className="mt-4 w-full"
+          onClick={() => {
+            setSheetOpen(false);
+            setConfirmOpen(true);
+          }}
+        >
+          Submit exam
+        </Button>
+      </Modal>
+
+      <ConfirmModal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={submitExam}
+        title="Submit your exam?"
+        action="Submit exam"
+        body={
+          unanswered.length > 0
+            ? `${unanswered.length} of ${questions.length} not answered: question ${unanswered
+                .slice(0, 10)
+                .join(', ')}${unanswered.length > 10 ? ' and more' : ''}. You can't change answers after this.`
+            : "Every question is answered. You can't change answers after this."
+        }
+      />
+
+      <Modal
+        open={violationModal.open}
+        onClose={() => setViolationModal((v) => ({ ...v, open: false }))}
+        title={`Strike ${violationModal.count} of ${violationModal.max}`}
+        dismissable={false}
+      >
+        <div role="alert">
+          <p className="text-lg font-medium text-bad">{violationModal.reason}</p>
+          <p className="mt-2 text-muted">
+            Your instructor can see this.{' '}
+            {violationModal.max - violationModal.count === 1
+              ? 'One more strike locks your exam.'
+              : `${violationModal.max - violationModal.count} more strikes lock your exam.`}
+          </p>
+        </div>
+        <Button
+          size="lg"
+          className="mt-6 w-full"
+          onClick={async () => {
+            setViolationModal((v) => ({ ...v, open: false }));
+            try {
+              if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+                await document.documentElement.requestFullscreen();
+              }
+            } catch {
+              // ignore
+            }
+          }}
+        >
+          Return to exam
+        </Button>
+      </Modal>
+    </>
   );
 };

@@ -1,36 +1,27 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60',
+  'inline-flex shrink-0 items-center justify-center gap-2 rounded font-medium transition-colors disabled:pointer-events-none disabled:opacity-45',
   {
     variants: {
       variant: {
-        primary:
-          'bg-gradient-to-r from-indigo-500 to-indigo-600 text-white shadow-lg shadow-indigo-500/25 hover:brightness-110',
-        success:
-          'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/20 hover:brightness-110',
-        danger:
-          'bg-gradient-to-r from-rose-500 to-red-600 text-white shadow-lg shadow-rose-500/20 hover:brightness-110',
-        ghost:
-          'bg-white/[0.06] text-slate-200 border border-white/[0.09] hover:bg-white/[0.11]',
-        outline:
-          'bg-transparent text-slate-200 border border-white/[0.14] hover:bg-white/[0.06]',
+        primary: 'bg-ink text-white hover:bg-ink-hover',
+        danger: 'bg-bad text-white hover:bg-bad/90',
+        outline: 'border border-line bg-surface text-fg hover:border-muted',
+        quiet: 'text-fg hover:bg-ink/[0.07]',
+        onInk: 'bg-white text-ink hover:bg-page',
       },
       size: {
-        sm: 'h-8 px-3 text-xs rounded-lg',
-        md: 'h-10 px-4 text-sm',
-        lg: 'h-12 px-6 text-base w-full',
-        icon: 'h-8 w-8 p-0 rounded-lg',
+        sm: 'h-8 px-2.5 text-xs max-md:h-11 max-md:px-3',
+        md: 'h-11 px-4 text-sm md:h-10',
+        lg: 'h-12 px-6 text-base',
+        icon: 'h-11 w-11 md:h-8 md:w-8',
       },
     },
-    defaultVariants: {
-      variant: 'primary',
-      size: 'md',
-    },
+    defaultVariants: { variant: 'primary', size: 'md' },
   }
 );
 
@@ -38,74 +29,83 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {}
 
-export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => (
-    <button ref={ref} className={cn(buttonVariants({ variant, size }), className)} {...props} />
-  )
+export const Button = ({ className, variant, size, type = 'button', ...props }: ButtonProps) => (
+  <button type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />
 );
-Button.displayName = 'Button';
 
-export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
-    <div ref={ref} className={cn('glass-card rounded-2xl p-6', className)} {...props} />
-  )
+const fieldClass =
+  'w-full rounded border border-muted/60 bg-surface px-3 py-2.5 text-base text-fg placeholder:text-muted hover:border-muted';
+
+export const Input = ({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) => (
+  <input className={cn(fieldClass, className)} {...props} />
 );
-Card.displayName = 'Card';
 
-export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
-  ({ className, ...props }, ref) => (
-    <input
-      ref={ref}
+export const Textarea = ({
+  className,
+  ...props
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (
+  <textarea className={cn(fieldClass, className)} {...props} />
+);
+
+export function Field({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className={cn('block', className)}>
+      <span className="mb-1.5 block text-sm font-medium">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/** An OMR bubble: filled with ink when marked. */
+export function Bubble({
+  letter,
+  filled,
+  className,
+}: {
+  letter: string;
+  filled: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
       className={cn(
-        'w-full rounded-xl border border-white/[0.1] bg-[#090d16]/90 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25',
+        'grid h-8 w-8 shrink-0 place-items-center rounded-full border text-sm font-medium',
+        filled ? 'border-ink bg-ink text-white' : 'border-muted text-muted',
         className
       )}
-      {...props}
-    />
-  )
-);
-Input.displayName = 'Input';
+    >
+      {letter}
+    </span>
+  );
+}
 
-export const Textarea = React.forwardRef<
-  HTMLTextAreaElement,
-  React.TextareaHTMLAttributes<HTMLTextAreaElement>
->(({ className, ...props }, ref) => (
-  <textarea
-    ref={ref}
-    className={cn(
-      'w-full rounded-xl border border-white/[0.1] bg-[#090d16]/90 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25',
-      className
-    )}
-    {...props}
-  />
-));
-Textarea.displayName = 'Textarea';
+const STATUS = {
+  live: ['bg-good', 'Live'],
+  draft: ['bg-muted', 'Not started'],
+  ended: ['bg-muted', 'Ended'],
+  writing: ['bg-good', 'Writing'],
+  idle: ['bg-warn', 'Offline'],
+  submitted: ['bg-ink', 'Submitted'],
+  locked: ['bg-bad', 'Locked'],
+} as const;
 
-const badgeVariants = cva(
-  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider font-mono',
-  {
-    variants: {
-      variant: {
-        live: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-        draft: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-        ended: 'border-slate-500/40 bg-slate-500/15 text-slate-300',
-        danger: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
-        info: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300',
-        cyan: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
-      },
-    },
-    defaultVariants: {
-      variant: 'info',
-    },
-  }
-);
-
-export interface BadgeProps
-  extends React.HTMLAttributes<HTMLSpanElement>,
-    VariantProps<typeof badgeVariants> {}
-
-export function Badge({ className, variant, ...props }: BadgeProps) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
+export function Status({ value, className }: { value: keyof typeof STATUS; className?: string }) {
+  const [dot, label] = STATUS[value];
+  return (
+    <span className={cn('inline-flex items-center gap-2 whitespace-nowrap text-sm', className)}>
+      <span className={cn('h-2 w-2 rounded-full', dot)} />
+      {label}
+    </span>
+  );
 }
 
 export function Modal({
@@ -113,42 +113,97 @@ export function Modal({
   onClose,
   title,
   children,
-  maxWidth = 'max-w-md',
+  className,
+  dismissable = true,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
-  maxWidth?: string;
+  className?: string;
+  /** false: no close button, Esc or click outside. */
+  dismissable?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      onClose={onClose}
+      onCancel={(e) => {
+        if (!dismissable) e.preventDefault();
+      }}
+      onMouseDown={(e) => {
+        if (dismissable && e.target === ref.current) onClose();
+      }}
+      className={cn(
+        'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-md bg-surface p-0 text-fg',
+        className
+      )}
+    >
+      {open && (
+        <div className="relative p-6">
+          <h2 className="mb-5 pr-10 text-2xl leading-tight">{title}</h2>
+          {children}
+          {dismissable && (
+            <Button
+              variant="quiet"
+              size="icon"
+              aria-label="Close"
+              onClick={onClose}
+              className="absolute right-4 top-4"
+            >
+              <X className="h-5 w-5" />
+            </Button>
+          )}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+export function ConfirmModal({
+  open,
+  title,
+  body,
+  action,
+  danger,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  body: React.ReactNode;
+  action: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
 }) {
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 grid place-items-center bg-black/75 p-4 backdrop-blur-md"
-          onClick={onClose}
+    <Modal open={open} onClose={onClose} title={title}>
+      <div className="text-muted">{body}</div>
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          variant={danger ? 'danger' : 'primary'}
+          onClick={() => {
+            onClose();
+            onConfirm();
+          }}
         >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
-            transition={{ duration: 0.18 }}
-            className={cn('glass-card w-full rounded-2xl p-6', maxWidth)}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold tracking-tight text-white">{title}</h3>
-              <Button variant="ghost" size="icon" onClick={onClose} type="button">
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-            {children}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          {action}
+        </Button>
+      </div>
+    </Modal>
   );
 }

@@ -1,6 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { GraduationCap, Shield, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { InstructorConsole } from '@/components/InstructorConsole';
 import { StudentPortal } from '@/components/StudentPortal';
 import { cn } from '@/lib/utils';
@@ -16,6 +14,7 @@ export function App() {
   );
   const [inExam, setInExam] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastRef = useRef<HTMLDivElement>(null);
 
   const initialCode = new URLSearchParams(window.location.search).get('code') || '';
 
@@ -24,13 +23,16 @@ export function App() {
     setToasts((prev) => [...prev, { id, text, type }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    }, 4000);
   }, []);
 
-  const switchMode = (next: AppMode) => {
-    setMode(next);
-    window.location.hash = next;
-  };
+  // Re-opening the popover puts messages above any dialog that is open.
+  useEffect(() => {
+    const el = toastRef.current;
+    if (!el?.showPopover) return;
+    if (el.matches(':popover-open')) el.hidePopover();
+    if (toasts.length > 0) el.showPopover();
+  }, [toasts]);
 
   useEffect(() => {
     const onHash = () => {
@@ -42,117 +44,55 @@ export function App() {
   }, []);
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[#070b14] text-slate-100">
-      {/* Ambient background orbs */}
-      <div className="pointer-events-none fixed -left-24 -top-28 h-[420px] w-[420px] rounded-full bg-indigo-600/20 blur-[120px]" />
-      <div className="pointer-events-none fixed -bottom-28 -right-24 h-[380px] w-[380px] rounded-full bg-cyan-500/20 blur-[120px]" />
-
-      {/* Topbar */}
+    <div className="flex min-h-dvh flex-col">
       {!inExam && (
-        <header className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.08] bg-[#070b14]/85 px-5 py-3 backdrop-blur-xl">
-          <div
-            className="flex cursor-pointer items-center gap-2.5"
-            onClick={() => switchMode('student')}
+        <header className="on-ink flex h-14 items-center justify-between bg-ink px-4 text-white sm:px-6">
+          <a href="#student" className="flex items-center gap-2.5 font-display text-xl font-semibold">
+            <svg viewBox="0 0 22 22" className="h-5 w-5" aria-hidden="true">
+              <g fill="none" stroke="currentColor" strokeWidth="1.6">
+                <circle cx="5" cy="5" r="3.7" />
+                <circle cx="5" cy="17" r="3.7" />
+                <circle cx="17" cy="17" r="3.7" />
+              </g>
+              <circle cx="17" cy="5" r="4.5" fill="currentColor" />
+            </svg>
+            ProctorPulse
+          </a>
+          <a
+            href={mode === 'student' ? '#instructor' : '#student'}
+            className="-mr-2 flex h-11 items-center px-2 text-sm text-ink-soft hover:text-white"
           >
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white shadow-lg shadow-indigo-500/30">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <span className="block text-sm font-extrabold tracking-tight text-white">
-                ProctorPulse
-              </span>
-              <span className="block text-[10px] font-bold tracking-[0.14em] text-cyan-400">
-                ANTI-CHEAT QUIZ
-              </span>
-            </div>
-          </div>
-
-          <nav aria-label="Primary mode switcher" className="hidden rounded-xl border border-white/10 bg-white/[0.04] p-1 md:flex">
-            {(['student', 'instructor'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-current={mode === m ? 'page' : undefined}
-                onClick={() => switchMode(m)}
-                className={cn(
-                  'rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition',
-                  mode === m
-                    ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/30'
-                    : 'text-slate-400 hover:text-slate-200'
-                )}
-              >
-                {m}
-              </button>
-            ))}
-          </nav>
+            {mode === 'student' ? 'Instructor sign in' : 'Student page'}
+          </a>
         </header>
       )}
 
-      {/* Toasts */}
-      <div aria-live="polite" className="fixed right-4 top-16 z-[120] flex flex-col gap-2">
-        <AnimatePresence>
-          {toasts.map((t) => (
-            <motion.div
-              key={t.id}
-              initial={{ opacity: 0, y: -10, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8 }}
-              className={cn(
-                'rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-xl backdrop-blur-md',
-                t.type === 'error'
-                  ? 'border-rose-500/60 bg-rose-950/90 text-rose-100'
-                  : t.type === 'success'
-                  ? 'border-emerald-500/60 bg-emerald-950/90 text-emerald-100'
-                  : 'border-white/15 bg-slate-900/90 text-slate-100'
-              )}
-            >
-              {t.text}
-            </motion.div>
-          ))}
-        </AnimatePresence>
+      <div
+        ref={toastRef}
+        popover="manual"
+        role="status"
+        className="pointer-events-none inset-x-0 bottom-auto top-4 m-auto w-fit max-w-[calc(100vw-2rem)] bg-transparent p-0"
+      >
+        {toasts.map((t) => (
+          <p
+            key={t.id}
+            className={cn(
+              'mx-auto mb-2 w-fit rounded px-4 py-2.5 text-sm font-medium text-white shadow-lg',
+              t.type === 'error' ? 'bg-bad' : 'bg-fg'
+            )}
+          >
+            {t.text}
+          </p>
+        ))}
       </div>
 
-      {/* Main Content */}
-      <main className="relative z-10">
+      <main className="flex flex-1 flex-col">
         {mode === 'student' ? (
-          <StudentPortal
-            initialCode={initialCode}
-            onExamModeChange={setInExam}
-            notify={notify}
-          />
+          <StudentPortal initialCode={initialCode} onExamModeChange={setInExam} notify={notify} />
         ) : (
           <InstructorConsole notify={notify} />
         )}
       </main>
-
-      {/* Mobile Bottom Navigation */}
-      {!inExam && (
-        <nav
-          aria-label="Mobile bottom navigation"
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-white/10 bg-[#070b14]/95 backdrop-blur-xl md:hidden"
-        >
-          <button
-            type="button"
-            onClick={() => switchMode('student')}
-            className={cn(
-              'flex min-h-[54px] items-center justify-center gap-2 text-xs font-bold transition',
-              mode === 'student' ? 'text-indigo-400' : 'text-slate-400'
-            )}
-          >
-            <GraduationCap className="h-4 w-4" /> Student
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode('instructor')}
-            className={cn(
-              'flex min-h-[54px] items-center justify-center gap-2 border-l border-white/10 text-xs font-bold transition',
-              mode === 'instructor' ? 'text-cyan-400' : 'text-slate-400'
-            )}
-          >
-            <Shield className="h-4 w-4" /> Instructor
-          </button>
-        </nav>
-      )}
     </div>
   );
 }
