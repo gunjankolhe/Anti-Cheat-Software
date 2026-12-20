@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { GraduationCap, Moon, Shield, ShieldCheck, Sun } from 'lucide-react';
 import { InstructorConsole } from '@/components/InstructorConsole';
 import { StudentPortal } from '@/components/StudentPortal';
+import PixelBlast from '@/components/PixelBlast';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import type { ToastMessage } from '@/types';
@@ -45,6 +46,28 @@ export function App() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface text-fg transition-colors duration-200">
+      {/* Full-page interactive PixelBlast background (hidden during active exam) */}
+      {!inExam && (
+        <div className="pointer-events-none fixed inset-0 z-0">
+          <PixelBlast
+            variant="square"
+            pixelSize={3}
+            color={isDark ? '#E6C188' : '#7B591C'}
+            accentColor={isDark ? '#75DAA8' : '#006D48'}
+            patternScale={2}
+            patternDensity={1}
+            softness={0.6}
+            glow={0.4}
+            twinkle={0.25}
+            drift={0.2}
+            hoverEffect="reveal"
+            enableRipples
+            edgeFade={0.25}
+            lightMode={!isDark}
+          />
+        </div>
+      )}
+
       {/* Topbar */}
       {!inExam && (
         <header className="sticky top-0 z-40 flex items-center justify-between border-b border-hairline bg-surface-low px-5 py-3">
@@ -142,7 +165,6 @@ export function App() {
             initialCode={initialCode}
             onExamModeChange={setInExam}
             notify={notify}
-            isDark={isDark}
           />
         ) : (
           <InstructorConsole notify={notify} />
