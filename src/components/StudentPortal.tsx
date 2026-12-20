@@ -530,18 +530,18 @@ export const StudentPortal: React.FC<Props> = ({
             <div className="space-y-5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="live">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
                   Campus Ecosystem
                 </Badge>
                 <Badge variant="cyan">Zero-Install Proctoring</Badge>
               </div>
-              <h1 className="fluid-h1 font-extrabold tracking-tight text-white">
+              <h1 className="fluid-h1 font-display font-extrabold tracking-tight text-fg">
                 Fair, Live-Proctored Quizzes on{' '}
-                <span className="bg-gradient-to-r from-indigo-400 to-cyan-300 bg-clip-text text-transparent">
+                <span className="text-primary">
                   Any Phone or Laptop
                 </span>
               </h1>
-              <p className="max-w-xl text-sm text-slate-300 sm:text-base">
+              <p className="max-w-xl text-sm text-muted sm:text-base">
                 ProctorPulse locks sessions to a single device, monitors tab switching, fullscreen
                 exits, split-screen resizing, and computes a real-time 0–100 Integrity Risk Score
                 for instructors.
@@ -557,18 +557,18 @@ export const StudentPortal: React.FC<Props> = ({
 
             {/* Right Join Card */}
             <Card className="tilt-card">
-              <h2 className="fluid-h2 font-extrabold tracking-tight text-white">Join Your Quiz</h2>
-              <p className="mt-1 mb-5 text-sm text-slate-400">
+              <h2 className="fluid-h2 font-display font-extrabold tracking-tight text-fg">Join Your Quiz</h2>
+              <p className="mt-1 mb-5 text-sm text-muted">
                 Enter the room code from your instructor. Your session will be locked to this
                 device.
               </p>
 
               <form onSubmit={handleJoin} className="space-y-4">
                 {/* Optional Profile Photo */}
-                <div className="flex items-center gap-4 rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-3">
+                <div className="flex items-center gap-4 rounded-xl border border-dashed border-hairline bg-surface-low p-3">
                   <label
                     htmlFor="avatarInput"
-                    className="grid h-14 w-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border-2 border-indigo-500/50 bg-indigo-500/15 text-indigo-300"
+                    className="grid h-14 w-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border-2 border-primary/50 bg-surface-hover text-primary"
                   >
                     {avatarData ? (
                       <img src={avatarData} alt="Avatar" className="h-full w-full object-cover" />
@@ -579,7 +579,7 @@ export const StudentPortal: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <label
                       htmlFor="avatarInput"
-                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-xs font-semibold text-slate-200 hover:bg-white/[0.11]"
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-hairline bg-surface-card px-3 text-xs font-semibold text-fg hover:bg-surface-hover"
                     >
                       <Camera className="h-3.5 w-3.5" />
                       Upload Photo (Optional)
@@ -594,7 +594,7 @@ export const StudentPortal: React.FC<Props> = ({
                         <Trash2 className="h-3.5 w-3.5" /> Remove
                       </Button>
                     )}
-                    <p className="w-full text-xs text-slate-400">
+                    <p className="w-full text-xs text-muted">
                       Shown on your instructor&apos;s live roster
                     </p>
                   </div>
@@ -608,7 +608,7 @@ export const StudentPortal: React.FC<Props> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="joinCodeInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
+                  <label htmlFor="joinCodeInput" className="mb-1.5 block text-xs font-semibold text-fg">
                     Room Code
                   </label>
                   <Input
@@ -623,7 +623,7 @@ export const StudentPortal: React.FC<Props> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="studentNameInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
+                  <label htmlFor="studentNameInput" className="mb-1.5 block text-xs font-semibold text-fg">
                     Full Name
                   </label>
                   <Input
@@ -637,7 +637,7 @@ export const StudentPortal: React.FC<Props> = ({
 
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label htmlFor="studentDivInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    <label htmlFor="studentDivInput" className="mb-1.5 block text-xs font-semibold text-fg">
                       Division
                     </label>
                     <Input
@@ -650,7 +650,7 @@ export const StudentPortal: React.FC<Props> = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="studentBatchInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    <label htmlFor="studentBatchInput" className="mb-1.5 block text-xs font-semibold text-fg">
                       Batch
                     </label>
                     <Input
@@ -663,7 +663,7 @@ export const StudentPortal: React.FC<Props> = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="studentRollInput" className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    <label htmlFor="studentRollInput" className="mb-1.5 block text-xs font-semibold text-fg">
                       Roll No.
                     </label>
                     <Input
@@ -698,41 +698,41 @@ export const StudentPortal: React.FC<Props> = ({
               <Badge variant="draft" className="mb-3">
                 <ShieldAlert className="h-3.5 w-3.5" /> Integrity Shield Ready
               </Badge>
-              <h2 className="text-2xl font-extrabold text-white">{quiz.title}</h2>
-              <p className="mt-1 mb-5 text-sm text-slate-400">
+              <h2 className="font-display text-2xl font-extrabold text-fg">{quiz.title}</h2>
+              <p className="mt-1 mb-5 text-sm text-muted">
                 {quiz.description || 'Answer all questions before the timer expires.'}
               </p>
 
               <div className="mb-5 grid grid-cols-3 gap-3">
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
+                  <span className="block text-[11px] uppercase tracking-wider text-muted">
                     Questions
                   </span>
-                  <span className="font-mono text-xl font-extrabold text-white">
+                  <span className="font-mono text-xl font-extrabold text-fg">
                     {questions.length}
                   </span>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
+                  <span className="block text-[11px] uppercase tracking-wider text-muted">
                     Time Limit
                   </span>
-                  <span className="font-mono text-xl font-extrabold text-cyan-400">
+                  <span className="font-mono text-xl font-extrabold text-secondary">
                     {quiz.time_limit_minutes}m
                   </span>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
+                  <span className="block text-[11px] uppercase tracking-wider text-muted">
                     Max Strikes
                   </span>
-                  <span className="font-mono text-xl font-extrabold text-rose-400">
+                  <span className="font-mono text-xl font-extrabold text-error">
                     {quiz.max_violations}
                   </span>
                 </div>
               </div>
 
-              <div className="mb-6 rounded-xl border border-rose-500/30 bg-rose-500/[0.08] p-4">
-                <h3 className="mb-2 text-sm font-bold text-rose-300">Strict Anti-Cheat Rules</h3>
-                <ul className="list-disc space-y-1.5 pl-4 text-xs text-slate-300">
+              <div className="mb-6 rounded-xl border border-error/40 bg-error-container p-4">
+                <h3 className="mb-2 font-display text-sm font-bold text-error-text">Strict Anti-Cheat Rules</h3>
+                <ul className="list-disc space-y-1.5 pl-4 text-xs text-error-text">
                   <li>
                     <strong>No Tab / App Switching:</strong> Leaving this screen triggers an instant
                     strike.
@@ -804,9 +804,9 @@ export const StudentPortal: React.FC<Props> = ({
             </Card>
 
             {/* Progress Bar */}
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
               <div
-                className="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-300"
+                className="h-full bg-primary transition-all duration-300"
                 style={{ width: `${Math.round((answeredCount / questions.length) * 100)}%` }}
               />
             </div>
@@ -815,13 +815,13 @@ export const StudentPortal: React.FC<Props> = ({
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
               <div className="space-y-4">
                 <Card>
-                  <div className="mb-3 flex items-center justify-between text-xs font-semibold text-slate-400">
+                  <div className="mb-3 flex items-center justify-between text-xs font-semibold text-muted">
                     <span>
                       Question {currentIndex + 1} of {questions.length}
                     </span>
-                    <span className="font-mono text-cyan-400">{currentQ.points} pts</span>
+                    <span className="font-mono text-secondary">{currentQ.points} pts</span>
                   </div>
-                  <h2 className="mb-5 text-lg font-bold leading-snug text-white">
+                  <h2 className="mb-5 font-display text-lg font-bold leading-snug text-fg">
                     {currentQ.prompt}
                   </h2>
 
@@ -834,16 +834,16 @@ export const StudentPortal: React.FC<Props> = ({
                           type="button"
                           onClick={() => selectOption(currentQ.id, idx)}
                           className={cn(
-                            'flex w-full items-center gap-3 rounded-xl border p-3.5 text-left text-sm transition-all',
+                            'flex w-full items-center gap-3 rounded-xl border p-3.5 text-left text-sm transition-colors',
                             selected
-                              ? 'border-indigo-500 bg-indigo-500/20 text-white ring-2 ring-indigo-500/30'
-                              : 'border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.07]'
+                              ? 'border-primary bg-surface-hover text-fg ring-1 ring-primary'
+                              : 'border-hairline bg-surface-low text-fg hover:bg-surface-hover'
                           )}
                         >
                           <span
                             className={cn(
                               'grid h-7 w-7 shrink-0 place-items-center rounded-lg font-mono text-xs font-bold',
-                              selected ? 'bg-indigo-500 text-white' : 'bg-white/10 text-slate-300'
+                              selected ? 'bg-primary text-primary-fg' : 'bg-surface-card text-muted'
                             )}
                           >
                             {letters[idx] || idx + 1}
@@ -872,10 +872,10 @@ export const StudentPortal: React.FC<Props> = ({
                         className={cn(
                           'h-2.5 w-2.5 rounded-full transition',
                           idx === currentIndex
-                            ? 'scale-125 bg-indigo-500'
+                            ? 'scale-125 bg-primary'
                             : item.selected_index !== null && item.selected_index !== undefined
-                            ? 'bg-cyan-400'
-                            : 'bg-white/20'
+                            ? 'bg-secondary'
+                            : 'bg-hairline'
                         )}
                       />
                     ))}
@@ -894,8 +894,8 @@ export const StudentPortal: React.FC<Props> = ({
               {/* Laptop Question Palette */}
               <Card className="h-fit p-5">
                 <div className="mb-3 flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-white">Question Palette</h4>
-                  <span className="font-mono text-xs text-slate-400">
+                  <h4 className="font-display text-sm font-bold text-fg">Question Palette</h4>
+                  <span className="font-mono text-xs text-muted">
                     {answeredCount}/{questions.length}
                   </span>
                 </div>
@@ -909,12 +909,12 @@ export const StudentPortal: React.FC<Props> = ({
                         type="button"
                         onClick={() => setCurrentIndex(idx)}
                         className={cn(
-                          'h-9 rounded-lg border font-mono text-xs font-bold transition',
+                          'h-9 rounded-lg border font-mono text-xs font-bold transition-colors',
                           idx === currentIndex
-                            ? 'border-indigo-500 bg-indigo-500 text-white shadow-md shadow-indigo-500/30'
+                            ? 'border-primary bg-primary text-primary-fg'
                             : isAns
-                            ? 'border-cyan-500/40 bg-cyan-500/20 text-cyan-300'
-                            : 'border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08]'
+                            ? 'border-success/40 bg-success-container text-success-text'
+                            : 'border-hairline bg-surface-low text-muted hover:bg-surface-hover'
                         )}
                       >
                         {idx + 1}
@@ -922,11 +922,11 @@ export const StudentPortal: React.FC<Props> = ({
                     );
                   })}
                 </div>
-                <p className="mt-3 hidden border-t border-white/10 pt-3 text-center text-[11px] text-slate-400 lg:block">
-                  Keys: <code className="rounded bg-white/10 px-1">A-D</code> /{' '}
-                  <code className="rounded bg-white/10 px-1">1-4</code> answer ·{' '}
-                  <code className="rounded bg-white/10 px-1">←</code>/
-                  <code className="rounded bg-white/10 px-1">→</code> move
+                <p className="mt-3 hidden border-t border-hairline pt-3 text-center text-[11px] text-muted lg:block">
+                  Keys: <code className="rounded bg-surface-low px-1 font-mono">A-D</code> /{' '}
+                  <code className="rounded bg-surface-low px-1 font-mono">1-4</code> answer ·{' '}
+                  <code className="rounded bg-surface-low px-1 font-mono">←</code>/
+                  <code className="rounded bg-surface-low px-1 font-mono">→</code> move
                 </p>
                 <Button
                   variant="success"
@@ -976,37 +976,37 @@ export const StudentPortal: React.FC<Props> = ({
                     Strikes)
                   </Badge>
                 )}
-                <h2 className="text-2xl font-extrabold text-white">
+                <h2 className="font-display text-2xl font-extrabold text-fg">
                   {attempt.status === 'locked' ? 'Session Terminated' : 'Exam Submitted!'}
                 </h2>
-                <p className="mt-1 text-sm text-slate-400">
+                <p className="mt-1 text-sm text-muted">
                   {attempt.student_name} ({attempt.student_id})
                 </p>
               </div>
 
               <div className="mb-5 grid grid-cols-3 gap-3">
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase text-slate-400">Score</span>
-                  <span className="font-mono text-lg font-extrabold text-white">
+                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
+                  <span className="block text-[11px] uppercase text-muted">Score</span>
+                  <span className="font-mono text-lg font-extrabold text-fg">
                     {attempt.score ?? 0}/{attempt.max_score}
                   </span>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase text-slate-400">Accuracy</span>
-                  <span className="font-mono text-lg font-extrabold text-cyan-400">
+                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
+                  <span className="block text-[11px] uppercase text-muted">Accuracy</span>
+                  <span className="font-mono text-lg font-extrabold text-secondary">
                     {Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}%
                   </span>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                  <span className="block text-[11px] uppercase text-slate-400">Violations</span>
-                  <span className="font-mono text-lg font-extrabold text-rose-400">
+                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
+                  <span className="block text-[11px] uppercase text-muted">Violations</span>
+                  <span className="font-mono text-lg font-extrabold text-error">
                     {attempt.violation_count}
                   </span>
                 </div>
               </div>
 
               {attempt.status === 'locked' && (
-                <div className="mb-5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200">
+                <div className="mb-5 rounded-xl border border-error/40 bg-error-container p-3.5 text-xs text-error-text">
                   <strong>Exam Locked by Anti-Cheat System:</strong> You exceeded the maximum
                   allowed violations. Contact your instructor if needed.
                 </div>
@@ -1024,33 +1024,33 @@ export const StudentPortal: React.FC<Props> = ({
                     <div
                       key={q.id}
                       className={cn(
-                        'rounded-xl border border-white/10 bg-white/[0.02] p-3.5 border-l-4',
-                        q.is_correct ? 'border-l-emerald-500' : 'border-l-rose-500'
+                        'rounded-xl border border-hairline bg-surface-low p-3.5 border-l-4',
+                        q.is_correct ? 'border-l-success' : 'border-l-error'
                       )}
                     >
-                      <div className="mb-1.5 flex items-start justify-between gap-2 text-sm font-bold text-white">
+                      <div className="mb-1.5 flex items-start justify-between gap-2 text-sm font-bold text-fg">
                         <span>
                           Q{idx + 1}. {q.prompt}
                         </span>
                         {q.is_correct ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
                         ) : (
-                          <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                          <XCircle className="h-4 w-4 shrink-0 text-error" />
                         )}
                       </div>
                       <p
                         className={cn(
                           'text-xs',
-                          q.is_correct ? 'text-emerald-300' : 'text-rose-300'
+                          q.is_correct ? 'text-success' : 'text-error'
                         )}
                       >
                         Your answer: {yourAns}
                       </p>
                       {!q.is_correct && corrAns && (
-                        <p className="text-xs text-emerald-300">Correct answer: {corrAns}</p>
+                        <p className="text-xs text-success">Correct answer: {corrAns}</p>
                       )}
                       {q.explanation && (
-                        <p className="mt-1 text-xs text-slate-400">{q.explanation}</p>
+                        <p className="mt-1 text-xs text-muted">{q.explanation}</p>
                       )}
                     </div>
                   );
@@ -1073,20 +1073,20 @@ export const StudentPortal: React.FC<Props> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 grid place-items-center bg-red-950/90 p-5 backdrop-blur-md"
+            className="fixed inset-0 z-50 grid place-items-center bg-black/75 p-5 backdrop-blur-sm"
           >
             <motion.div
-              initial={{ scale: 0.92 }}
+              initial={{ scale: 0.94 }}
               animate={{ scale: 1 }}
-              className="w-full max-w-md rounded-2xl border-2 border-rose-500 bg-[#180909] p-7 text-center shadow-2xl"
+              className="w-full max-w-md rounded-2xl border border-error bg-surface-card p-7 text-center"
             >
-              <AlertTriangle className="mx-auto mb-2 h-12 w-12 text-rose-400" />
-              <h2 className="text-xl font-extrabold text-white">ANTI-CHEAT VIOLATION DETECTED</h2>
-              <p className="mt-2 text-sm text-rose-200">{violationModal.reason}</p>
-              <div className="my-4 inline-block rounded-full border border-rose-500 bg-rose-500/20 px-4 py-1 font-mono text-sm font-bold text-rose-200">
+              <AlertTriangle className="mx-auto mb-2 h-12 w-12 text-error" />
+              <h2 className="font-display text-xl font-extrabold text-fg">ANTI-CHEAT VIOLATION DETECTED</h2>
+              <p className="mt-2 text-sm text-muted">{violationModal.reason}</p>
+              <div className="my-4 inline-block rounded-full border border-error/50 bg-error-container px-4 py-1 font-mono text-sm font-bold text-error-text">
                 Strike {violationModal.count} of {violationModal.max}
               </div>
-              <p className="mb-5 text-xs text-rose-300">
+              <p className="mb-5 text-xs text-muted">
                 This incident has been logged to your instructor&apos;s live dashboard. Further
                 violations will lock your exam.
               </p>

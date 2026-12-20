@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { GraduationCap, Shield, ShieldCheck } from 'lucide-react';
+import { GraduationCap, Moon, Shield, ShieldCheck, Sun } from 'lucide-react';
 import { InstructorConsole } from '@/components/InstructorConsole';
 import { StudentPortal } from '@/components/StudentPortal';
+import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import type { ToastMessage } from '@/types';
 
 type AppMode = 'student' | 'instructor';
 
 export function App() {
+  const { isDark, toggleTheme } = useTheme();
   const [mode, setMode] = useState<AppMode>(() =>
     window.location.hash === '#instructor' || window.location.pathname === '/instructor'
       ? 'instructor'
@@ -42,49 +44,70 @@ export function App() {
   }, []);
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[#070b14] text-slate-100">
-      {/* Ambient background orbs */}
-      <div className="pointer-events-none fixed -left-24 -top-28 h-[420px] w-[420px] rounded-full bg-indigo-600/20 blur-[120px]" />
-      <div className="pointer-events-none fixed -bottom-28 -right-24 h-[380px] w-[380px] rounded-full bg-cyan-500/20 blur-[120px]" />
-
+    <div className="relative min-h-screen overflow-x-hidden bg-surface text-fg transition-colors duration-200">
       {/* Topbar */}
       {!inExam && (
-        <header className="sticky top-0 z-40 flex items-center justify-between border-b border-white/[0.08] bg-[#070b14]/85 px-5 py-3 backdrop-blur-xl">
+        <header className="sticky top-0 z-40 flex items-center justify-between border-b border-hairline bg-surface-low px-5 py-3">
           <div
             className="flex cursor-pointer items-center gap-2.5"
             onClick={() => switchMode('student')}
           >
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white shadow-lg shadow-indigo-500/30">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-fg">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <span className="block text-sm font-extrabold tracking-tight text-white">
+              <span className="block font-display text-sm font-extrabold tracking-tight text-fg">
                 ProctorPulse
               </span>
-              <span className="block text-[10px] font-bold tracking-[0.14em] text-cyan-400">
+              <span className="block font-mono text-[10px] font-bold tracking-[0.14em] text-secondary">
                 ANTI-CHEAT QUIZ
               </span>
             </div>
           </div>
 
-          <nav aria-label="Primary mode switcher" className="hidden rounded-xl border border-white/10 bg-white/[0.04] p-1 md:flex">
-            {(['student', 'instructor'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-current={mode === m ? 'page' : undefined}
-                onClick={() => switchMode(m)}
-                className={cn(
-                  'rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition',
-                  mode === m
-                    ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/30'
-                    : 'text-slate-400 hover:text-slate-200'
-                )}
-              >
-                {m}
-              </button>
-            ))}
-          </nav>
+          <div className="flex items-center gap-2.5">
+            <nav
+              aria-label="Primary mode switcher"
+              className="hidden rounded-xl border border-hairline bg-surface-card p-1 md:flex"
+            >
+              {(['student', 'instructor'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-current={mode === m ? 'page' : undefined}
+                  onClick={() => switchMode(m)}
+                  className={cn(
+                    'rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors',
+                    mode === m
+                      ? 'bg-primary text-primary-fg'
+                      : 'text-muted hover:bg-surface-hover hover:text-fg'
+                  )}
+                >
+                  {m}
+                </button>
+              ))}
+            </nav>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-hairline bg-surface-card px-3 text-xs font-semibold text-fg transition-colors hover:bg-surface-hover"
+            >
+              {isDark ? (
+                <>
+                  <Sun className="h-4 w-4 text-primary" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-4 w-4 text-primary" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              )}
+            </button>
+          </div>
         </header>
       )}
 
@@ -98,12 +121,12 @@ export function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8 }}
               className={cn(
-                'rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-xl backdrop-blur-md',
+                'rounded-xl border px-4 py-2.5 text-xs font-semibold',
                 t.type === 'error'
-                  ? 'border-rose-500/60 bg-rose-950/90 text-rose-100'
+                  ? 'border-error/50 bg-error-container text-error-text'
                   : t.type === 'success'
-                  ? 'border-emerald-500/60 bg-emerald-950/90 text-emerald-100'
-                  : 'border-white/15 bg-slate-900/90 text-slate-100'
+                  ? 'border-success/50 bg-success-container text-success-text'
+                  : 'border-hairline bg-surface-card text-fg'
               )}
             >
               {t.text}
@@ -129,14 +152,14 @@ export function App() {
       {!inExam && (
         <nav
           aria-label="Mobile bottom navigation"
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-white/10 bg-[#070b14]/95 backdrop-blur-xl md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-hairline bg-surface-low md:hidden"
         >
           <button
             type="button"
             onClick={() => switchMode('student')}
             className={cn(
-              'flex min-h-[54px] items-center justify-center gap-2 text-xs font-bold transition',
-              mode === 'student' ? 'text-indigo-400' : 'text-slate-400'
+              'flex min-h-[54px] items-center justify-center gap-2 text-xs font-bold transition-colors',
+              mode === 'student' ? 'bg-surface-hover text-primary' : 'text-muted'
             )}
           >
             <GraduationCap className="h-4 w-4" /> Student
@@ -145,8 +168,8 @@ export function App() {
             type="button"
             onClick={() => switchMode('instructor')}
             className={cn(
-              'flex min-h-[54px] items-center justify-center gap-2 border-l border-white/10 text-xs font-bold transition',
-              mode === 'instructor' ? 'text-cyan-400' : 'text-slate-400'
+              'flex min-h-[54px] items-center justify-center gap-2 border-l border-hairline text-xs font-bold transition-colors',
+              mode === 'instructor' ? 'bg-surface-hover text-secondary' : 'text-muted'
             )}
           >
             <Shield className="h-4 w-4" /> Instructor

@@ -5,20 +5,19 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60',
+  'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
   {
     variants: {
       variant: {
-        primary:
-          'bg-gradient-to-r from-indigo-500 to-indigo-600 text-white shadow-lg shadow-indigo-500/25 hover:brightness-110',
+        primary: 'bg-primary text-primary-fg hover:opacity-90',
         success:
-          'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/20 hover:brightness-110',
+          'bg-success-container text-success-text border border-success/40 hover:opacity-90',
         danger:
-          'bg-gradient-to-r from-rose-500 to-red-600 text-white shadow-lg shadow-rose-500/20 hover:brightness-110',
+          'bg-error-container text-error-text border border-error/40 hover:opacity-90',
         ghost:
-          'bg-white/[0.06] text-slate-200 border border-white/[0.09] hover:bg-white/[0.11]',
+          'bg-surface-low text-fg border border-hairline hover:bg-surface-hover',
         outline:
-          'bg-transparent text-slate-200 border border-white/[0.14] hover:bg-white/[0.06]',
+          'bg-transparent text-fg border border-hairline hover:bg-surface-hover',
       },
       size: {
         sm: 'h-8 px-3 text-xs rounded-lg',
@@ -57,7 +56,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       ref={ref}
       className={cn(
-        'w-full rounded-xl border border-white/[0.1] bg-[#090d16]/90 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25',
+        'w-full rounded-xl border border-hairline bg-surface-low px-3.5 py-2.5 text-sm text-fg placeholder:text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary',
         className
       )}
       {...props}
@@ -73,7 +72,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'w-full rounded-xl border border-white/[0.1] bg-[#090d16]/90 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25',
+      'w-full rounded-xl border border-hairline bg-surface-low px-3.5 py-2.5 text-sm text-fg placeholder:text-muted outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary',
       className
     )}
     {...props}
@@ -86,12 +85,12 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        live: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-        draft: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-        ended: 'border-slate-500/40 bg-slate-500/15 text-slate-300',
-        danger: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
-        info: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300',
-        cyan: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
+        live: 'border-success/40 bg-success-container text-success-text',
+        draft: 'border-warning/40 bg-warning-container text-warning-text',
+        ended: 'border-hairline bg-surface-low text-muted',
+        danger: 'border-error/40 bg-error-container text-error-text',
+        info: 'border-primary/45 bg-surface-hover text-primary',
+        cyan: 'border-secondary/40 bg-secondary text-secondary-fg',
       },
     },
     defaultVariants: {
@@ -128,19 +127,19 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 grid place-items-center bg-black/75 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ duration: 0.16 }}
             className={cn('glass-card w-full rounded-2xl p-6', maxWidth)}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold tracking-tight text-white">{title}</h3>
+              <h3 className="font-display text-lg font-bold tracking-tight text-fg">{title}</h3>
               <Button variant="ghost" size="icon" onClick={onClose} type="button">
                 <X className="h-4 w-4" />
               </Button>

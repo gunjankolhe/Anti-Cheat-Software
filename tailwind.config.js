@@ -5,21 +5,54 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
-        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        display: ['Archivo', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['Lato', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        mono: ['"Spline Sans Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       colors: {
-        background: '#070b14',
-        foreground: '#f3f4f6',
-        card: '#0f1623',
-        border: 'rgba(255, 255, 255, 0.09)',
+        surface: {
+          DEFAULT: 'var(--surface)',
+          low: 'var(--surface-low)',
+          card: 'var(--surface-card)',
+          hover: 'var(--surface-hover)',
+        },
+        background: 'var(--surface)',
+        card: 'var(--surface-card)',
+        fg: {
+          DEFAULT: 'var(--text-primary)',
+          muted: 'var(--text-muted)',
+        },
+        foreground: 'var(--text-primary)',
+        muted: 'var(--text-muted)',
+        hairline: 'var(--border)',
+        border: 'var(--border)',
         primary: {
-          DEFAULT: '#6366f1',
-          foreground: '#ffffff',
+          DEFAULT: 'var(--primary)',
+          fg: 'var(--primary-fg)',
+          foreground: 'var(--primary-fg)',
+        },
+        secondary: {
+          DEFAULT: 'var(--secondary)',
+          fg: 'var(--secondary-fg)',
         },
         accent: {
-          DEFAULT: '#06b6d4',
-          foreground: '#ffffff',
+          DEFAULT: 'var(--secondary)',
+          foreground: 'var(--secondary-fg)',
+        },
+        success: {
+          DEFAULT: 'var(--success)',
+          container: 'var(--success-container)',
+          text: 'var(--success-text)',
+        },
+        warning: {
+          DEFAULT: 'var(--warning)',
+          container: 'var(--warning-container)',
+          text: 'var(--warning-text)',
+        },
+        error: {
+          DEFAULT: 'var(--error)',
+          container: 'var(--error-container)',
+          text: 'var(--error-text)',
         },
       },
     },

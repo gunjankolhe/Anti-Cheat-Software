@@ -430,14 +430,14 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
             <Badge variant="cyan" className="mb-3">
               <Shield className="h-3.5 w-3.5" /> Instructor Command Center
             </Badge>
-            <h2 className="text-2xl font-extrabold text-white">Enter Instructor Password</h2>
-            <p className="mt-1 mb-5 text-sm text-slate-400">
-              Default PIN is <code className="rounded bg-white/10 px-1.5 py-0.5">1234</code>. You
+            <h2 className="font-display text-2xl font-extrabold text-fg">Enter Instructor Password</h2>
+            <p className="mt-1 mb-5 text-sm text-muted">
+              Default PIN is <code className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-fg">1234</code>. You
               can change it anytime inside the dashboard.
             </p>
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                <label className="mb-1.5 block text-xs font-semibold text-muted">
                   Access Password / PIN
                 </label>
                 <Input
@@ -471,10 +471,10 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       {/* Top Bar */}
       <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
-          <h2 className="text-xl font-extrabold text-white">Instructor Command Center</h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <h2 className="font-display text-xl font-extrabold text-fg">Instructor Command Center</h2>
+          <p className="mt-0.5 text-xs text-muted">
             Students (Phones &amp; Laptops) join at:{' '}
-            <code className="font-mono font-bold text-cyan-400">{joinBaseUrl}/</code>
+            <code className="font-mono font-bold text-secondary">{joinBaseUrl}/</code>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -494,7 +494,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
         {/* Sidebar: Quizzes */}
         <Card className="h-fit p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-300">
+            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted">
               Your Quizzes
             </h3>
             <Button variant="ghost" size="icon" onClick={loadQuizzes} title="Refresh">
@@ -503,23 +503,23 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
           </div>
           <div className="space-y-2.5">
             {quizzes.length === 0 ? (
-              <p className="text-xs text-slate-400">No quizzes yet. Click &quot;+ New Quiz&quot;.</p>
+              <p className="text-xs text-muted">No quizzes yet. Click &quot;+ New Quiz&quot;.</p>
             ) : (
               quizzes.map((q) => (
                 <div
                   key={q.id}
                   onClick={() => setSelectedQuizId(q.id)}
                   className={cn(
-                    'cursor-pointer rounded-xl border p-3 transition-all',
+                    'cursor-pointer rounded-xl border p-3 transition-colors',
                     q.id === selectedQuizId
-                      ? 'border-indigo-500 bg-indigo-500/15'
-                      : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
+                      ? 'border-primary bg-surface-hover'
+                      : 'border-hairline bg-surface-low hover:bg-surface-hover'
                   )}
                 >
                   <div className="mb-1.5 flex items-center justify-between">
                     <Badge variant={q.status}>{q.status}</Badge>
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-xs font-bold text-indigo-300">
+                      <span className="font-mono text-xs font-bold text-primary">
                         {q.join_code}
                       </span>
                       <button
@@ -529,14 +529,14 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                           e.stopPropagation();
                           handleDeleteQuiz(q.id, q.title);
                         }}
-                        className="grid h-6 w-6 place-items-center rounded-md border border-white/10 bg-white/[0.05] text-rose-300 hover:bg-rose-500/20"
+                        className="grid h-6 w-6 place-items-center rounded-md border border-hairline bg-surface-card text-error hover:bg-error-container hover:text-error-text"
                       >
                         <X className="h-3 w-3" />
                       </button>
                     </div>
                   </div>
-                  <div className="text-sm font-bold text-white">{q.title}</div>
-                  <div className="mt-1 text-xs text-slate-400">
+                  <div className="text-sm font-bold text-fg">{q.title}</div>
+                  <div className="mt-1 text-xs text-muted">
                     {q.question_count ?? 0} Qs · {q.attempt_count ?? 0} students ·{' '}
                     {q.violation_count ?? 0} alerts
                   </div>
@@ -549,7 +549,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
         {/* Workspace */}
         <div className="space-y-4">
           {!currentQuiz ? (
-            <Card className="py-14 text-center text-sm text-slate-400">
+            <Card className="py-14 text-center text-sm text-muted">
               Select a quiz on the left or create a new one to manage questions and monitor students
               live.
             </Card>
@@ -561,8 +561,8 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                     <Badge variant={currentQuiz.status}>{currentQuiz.status}</Badge>
                     <Badge variant="info">CODE: {currentQuiz.join_code}</Badge>
                   </div>
-                  <h2 className="text-xl font-extrabold text-white">{currentQuiz.title}</h2>
-                  <p className="text-xs text-slate-400">
+                  <h2 className="font-display text-xl font-extrabold text-fg">{currentQuiz.title}</h2>
+                  <p className="text-xs text-muted">
                     {currentQuiz.time_limit_minutes} min · Max {currentQuiz.max_violations} strikes
                     · {quizDetails?.questions.length ?? 0} questions
                   </p>
@@ -627,14 +627,14 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                         />
                       </LazyThreeWrapper>
                       <div>
-                        <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <span className="block text-[11px] font-bold uppercase tracking-wider text-muted">
                           Class Integrity Risk
                         </span>
-                        <span className="font-mono text-2xl font-extrabold text-white">
+                        <span className="font-mono text-2xl font-extrabold text-fg">
                           {monitor?.class_risk_score ?? 0}/100
                         </span>
-                        <p className="mt-0.5 text-xs text-slate-400">
-                          Rate: <strong className="text-slate-200">{monitor?.violation_rate ?? 0}</strong>{' '}
+                        <p className="mt-0.5 text-xs text-muted">
+                          Rate: <strong className="text-fg">{monitor?.violation_rate ?? 0}</strong>{' '}
                           alerts/student
                         </p>
                       </div>
@@ -642,26 +642,26 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       <Card className="tilt-card p-4 text-center">
-                        <span className="block text-[11px] uppercase text-slate-400">Active</span>
-                        <span className="font-mono text-2xl font-extrabold text-white">
+                        <span className="block text-[11px] uppercase text-muted">Active</span>
+                        <span className="font-mono text-2xl font-extrabold text-fg">
                           {activeCount}
                         </span>
                       </Card>
                       <Card className="tilt-card p-4 text-center">
-                        <span className="block text-[11px] uppercase text-slate-400">Submitted</span>
-                        <span className="font-mono text-2xl font-extrabold text-emerald-400">
+                        <span className="block text-[11px] uppercase text-muted">Submitted</span>
+                        <span className="font-mono text-2xl font-extrabold text-success">
                           {submittedCount}
                         </span>
                       </Card>
                       <Card className="tilt-card p-4 text-center">
-                        <span className="block text-[11px] uppercase text-slate-400">Locked</span>
-                        <span className="font-mono text-2xl font-extrabold text-rose-400">
+                        <span className="block text-[11px] uppercase text-muted">Locked</span>
+                        <span className="font-mono text-2xl font-extrabold text-error">
                           {lockedCount}
                         </span>
                       </Card>
                       <Card className="tilt-card p-4 text-center">
-                        <span className="block text-[11px] uppercase text-slate-400">Violations</span>
-                        <span className="font-mono text-2xl font-extrabold text-amber-400">
+                        <span className="block text-[11px] uppercase text-muted">Violations</span>
+                        <span className="font-mono text-2xl font-extrabold text-warning">
                           {violations.length}
                         </span>
                       </Card>
@@ -671,18 +671,18 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                   <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.5fr_1fr]">
                     <Card className="p-5">
                       <div className="mb-3 flex items-center justify-between">
-                        <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-                          <Users className="h-4 w-4 text-indigo-400" /> Live Student Roster (Risk-Ranked)
+                        <h3 className="flex items-center gap-2 font-display text-sm font-bold text-fg">
+                          <Users className="h-4 w-4 text-primary" /> Live Student Roster (Risk-Ranked)
                         </h3>
-                        <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="flex items-center gap-1.5 text-xs font-medium text-success">
+                          <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
                           Auto-refresh 2s
                         </span>
                       </div>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-white/10 text-[11px] uppercase text-slate-400">
+                            <tr className="border-b border-hairline text-[11px] uppercase text-muted">
                               <th className="py-2 pr-3">Student</th>
                               <th className="py-2 pr-3">Status</th>
                               <th className="py-2 pr-3">Risk</th>
@@ -695,7 +695,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                           <tbody>
                             {attempts.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="py-8 text-center text-slate-400">
+                                <td colSpan={7} className="py-8 text-center text-muted">
                                   Waiting for students to join...
                                 </td>
                               </tr>
@@ -717,25 +717,25 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                                     ? 'cyan'
                                     : 'live';
                                 return (
-                                  <tr key={a.id} className="border-b border-white/[0.06]">
+                                  <tr key={a.id} className="border-b border-hairline/60">
                                     <td className="py-2.5 pr-3">
                                       <div className="flex items-center gap-2.5">
                                         {a.avatar_data ? (
                                           <img
                                             src={a.avatar_data}
                                             alt=""
-                                            className="h-8 w-8 rounded-full border border-indigo-500/40 object-cover"
+                                            className="h-8 w-8 rounded-full border border-primary/40 object-cover"
                                           />
                                         ) : (
-                                          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-indigo-500/20 font-bold text-indigo-300">
+                                          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface-hover font-bold text-primary border border-hairline">
                                             {initials}
                                           </div>
                                         )}
                                         <div>
-                                          <div className="font-bold text-white">
+                                          <div className="font-bold text-fg">
                                             {a.student_name}
                                           </div>
-                                          <div className="text-[11px] text-slate-400">
+                                          <div className="font-mono text-[11px] text-muted">
                                             {a.student_id}
                                           </div>
                                         </div>
@@ -764,18 +764,18 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                                         </Badge>
                                       </button>
                                     </td>
-                                    <td className="py-2.5 pr-3 font-mono">
+                                    <td className="py-2.5 pr-3 font-mono text-fg">
                                       {a.answered_count ?? 0}/{a.total_questions ?? 0}
                                     </td>
                                     <td
                                       className={cn(
                                         'py-2.5 pr-3 font-mono font-bold',
-                                        a.violation_count > 0 ? 'text-rose-400' : 'text-slate-400'
+                                        a.violation_count > 0 ? 'text-error' : 'text-muted'
                                       )}
                                     >
                                       {a.violation_count}/{currentQuiz.max_violations}
                                     </td>
-                                    <td className="py-2.5 pr-3 font-mono">
+                                    <td className="py-2.5 pr-3 font-mono text-fg">
                                       {a.score ?? 0}/{a.max_score}
                                     </td>
                                     <td className="py-2.5">
@@ -835,29 +835,29 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                     </Card>
 
                     <Card className="p-5">
-                      <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
-                        <AlertOctagon className="h-4 w-4 text-rose-400" /> Anti-Cheat Event Feed
+                      <h3 className="mb-3 flex items-center gap-2 font-display text-sm font-bold text-fg">
+                        <AlertOctagon className="h-4 w-4 text-error" /> Anti-Cheat Event Feed
                       </h3>
                       <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
                         {violations.length === 0 ? (
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-muted">
                             No anti-cheat violations detected yet.
                           </p>
                         ) : (
                           violations.map((v) => (
                             <div
                               key={v.id}
-                              className="rounded-xl border border-rose-500/25 border-l-4 border-l-rose-500 bg-rose-500/[0.07] p-3 text-xs"
+                              className="rounded-xl border border-error/40 border-l-4 border-l-error bg-error-container p-3 text-xs text-error-text"
                             >
-                              <div className="mb-0.5 flex items-center justify-between font-bold text-white">
+                              <div className="mb-0.5 flex items-center justify-between font-bold">
                                 <span>
                                   {v.student_name} ({v.student_id})
                                 </span>
-                                <span className="font-mono text-[11px] text-slate-400">
+                                <span className="font-mono text-[11px] opacity-85">
                                   {new Date(v.created_at).toLocaleTimeString()}
                                 </span>
                               </div>
-                              <div className="text-rose-200">
+                              <div>
                                 <strong>{v.event_type}</strong> — {v.details}
                               </div>
                             </div>
@@ -874,10 +874,10 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <Card className="space-y-5 p-5">
                     <div>
-                      <h3 className="mb-3 text-base font-bold text-white">Add Question</h3>
+                      <h3 className="mb-3 font-display text-base font-bold text-fg">Add Question</h3>
                       <form onSubmit={handleAddQuestion} className="space-y-3">
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-400">
+                          <label className="mb-1 block text-xs font-semibold text-muted">
                             Question Prompt
                           </label>
                           <Textarea
@@ -890,7 +890,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                         <div className="grid grid-cols-2 gap-2.5">
                           {['A', 'B', 'C', 'D'].map((lbl, i) => (
                             <div key={lbl}>
-                              <label className="mb-1 block text-xs font-semibold text-slate-400">
+                              <label className="mb-1 block text-xs font-semibold text-muted">
                                 Option {lbl}
                               </label>
                               <Input
@@ -907,13 +907,13 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                         </div>
                         <div className="grid grid-cols-2 gap-2.5">
                           <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-400">
+                            <label className="mb-1 block text-xs font-semibold text-muted">
                               Correct Option
                             </label>
                             <select
                               value={qCorrect}
                               onChange={(e) => setQCorrect(Number(e.target.value))}
-                              className="w-full rounded-xl border border-white/10 bg-[#090d16] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-500"
+                              className="w-full rounded-xl border border-hairline bg-surface-low px-3 py-2.5 text-sm text-fg outline-none focus:border-primary"
                             >
                               <option value={0}>Option A</option>
                               <option value={1}>Option B</option>
@@ -922,7 +922,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                             </select>
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-400">
+                            <label className="mb-1 block text-xs font-semibold text-muted">
                               Points
                             </label>
                             <Input
@@ -934,7 +934,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                           </div>
                         </div>
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-400">
+                          <label className="mb-1 block text-xs font-semibold text-muted">
                             Explanation (shown after submission)
                           </label>
                           <Input value={qExp} onChange={(e) => setQExp(e.target.value)} />
@@ -943,25 +943,25 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                       </form>
                     </div>
 
-                    <hr className="border-white/10" />
+                    <hr className="border-hairline" />
 
                     <div>
-                      <h4 className="mb-1 text-sm font-bold text-white">
+                      <h4 className="mb-1 font-display text-sm font-bold text-fg">
                         Upload Word (.docx), Excel (.xlsx), or CSV
                       </h4>
-                      <p className="mb-3 text-xs text-slate-400">
+                      <p className="mb-3 text-xs text-muted">
                         <strong>Excel/CSV:</strong>{' '}
-                        <code>Question | Option A | Option B | Option C | Option D | Correct | Points</code>
+                        <code className="font-mono">Question | Option A | Option B | Option C | Option D | Correct | Points</code>
                         <br />
                         <strong>Word (.docx):</strong> Table with same columns, or numbered lines with{' '}
-                        <code>A) ...</code> and <code>Answer: A</code>.
+                        <code className="font-mono">A) ...</code> and <code className="font-mono">Answer: A</code>.
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="file"
                           accept=".docx,.xlsx,.csv"
                           onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                          className="flex-1 rounded-xl border border-white/10 bg-[#090d16] px-3 py-2 text-xs text-slate-300"
+                          className="flex-1 rounded-xl border border-hairline bg-surface-low px-3 py-2 text-xs text-muted"
                         />
                         <Button type="button" onClick={handleFileUpload}>
                           <Upload className="h-4 w-4" /> Upload &amp; Import
@@ -969,10 +969,10 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                       </div>
                     </div>
 
-                    <hr className="border-white/10" />
+                    <hr className="border-hairline" />
 
                     <div>
-                      <h4 className="mb-1 text-sm font-bold text-white">Bulk Import (JSON)</h4>
+                      <h4 className="mb-1 font-display text-sm font-bold text-fg">Bulk Import (JSON)</h4>
                       <Textarea
                         rows={3}
                         value={bulkJson}
@@ -987,15 +987,15 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
                   <Card className="space-y-5 p-5">
                     <div>
-                      <h3 className="mb-2 text-base font-bold text-white">
+                      <h3 className="mb-2 font-display text-base font-bold text-fg">
                         Live Student Preview
                       </h3>
-                      <div className="rounded-xl border border-indigo-500/30 bg-[#090d16]/80 p-4">
-                        <div className="mb-2 flex justify-between text-[11px] text-slate-400">
+                      <div className="rounded-xl border border-hairline bg-surface-low p-4">
+                        <div className="mb-2 flex justify-between text-[11px] text-muted">
                           <span>Question Preview</span>
-                          <span className="font-mono text-cyan-400">{qPoints} pts</span>
+                          <span className="font-mono text-secondary">{qPoints} pts</span>
                         </div>
-                        <p className="mb-3 text-sm font-bold text-white">
+                        <p className="mb-3 text-sm font-bold text-fg">
                           {qPrompt.trim() || 'Start typing a question on the left to preview it...'}
                         </p>
                         <div className="space-y-1.5">
@@ -1005,8 +1005,8 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                               className={cn(
                                 'flex items-center gap-2 rounded-lg border px-3 py-2 text-xs',
                                 idx === qCorrect
-                                  ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200'
-                                  : 'border-white/10 bg-white/[0.02] text-slate-300'
+                                  ? 'border-success/40 bg-success-container text-success-text'
+                                  : 'border-hairline bg-surface-card text-fg'
                               )}
                             >
                               <span className="font-mono font-bold">{lbl}.</span>
@@ -1018,22 +1018,22 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                     </div>
 
                     <div>
-                      <h3 className="mb-3 text-base font-bold text-white">
+                      <h3 className="mb-3 font-display text-base font-bold text-fg">
                         Question Bank ({quizDetails?.questions.length ?? 0})
                       </h3>
                     <div className="max-h-[680px] space-y-3 overflow-y-auto pr-1">
                       {(quizDetails?.questions || []).length === 0 ? (
-                        <p className="text-xs text-slate-400">No questions added yet.</p>
+                        <p className="text-xs text-muted">No questions added yet.</p>
                       ) : (
                         quizDetails?.questions.map((q, idx) => (
                           <div
                             key={q.id}
-                            className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5"
+                            className="rounded-xl border border-hairline bg-surface-low p-3.5"
                           >
                             <div className="mb-2 flex items-start justify-between gap-2">
-                              <strong className="text-sm text-white">
+                              <strong className="text-sm text-fg">
                                 Q{idx + 1}. {q.prompt}{' '}
-                                <span className="font-mono text-xs text-cyan-400">
+                                <span className="font-mono text-xs text-secondary">
                                   ({q.points} pts)
                                 </span>
                               </strong>
@@ -1045,12 +1045,12 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                                 Delete
                               </Button>
                             </div>
-                            <ol className="list-[upper-alpha] space-y-0.5 pl-5 text-xs text-slate-400">
+                            <ol className="list-[upper-alpha] space-y-0.5 pl-5 text-xs text-muted">
                               {q.options.map((o, i) => (
                                 <li
                                   key={i}
                                   className={
-                                    i === q.correct_index ? 'font-bold text-emerald-400' : ''
+                                    i === q.correct_index ? 'font-bold text-success' : ''
                                   }
                                 >
                                   {o}
@@ -1069,7 +1069,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
               {/* TAB 3: QUESTION ANALYTICS */}
               {activeTab === 'analytics' && (
                 <Card className="p-5">
-                  <h3 className="mb-4 text-base font-bold text-white">
+                  <h3 className="mb-4 font-display text-base font-bold text-fg">
                     Per-Question Accuracy &amp; Student Breakdown
                   </h3>
                   <div className="space-y-4">
@@ -1081,10 +1081,10 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                       return (
                         <div
                           key={s.id}
-                          className="rounded-xl border border-white/10 bg-white/[0.03] p-4"
+                          className="rounded-xl border border-hairline bg-surface-low p-4"
                         >
                           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                            <strong className="text-sm text-white">
+                            <strong className="text-sm text-fg">
                               Q{idx + 1}. {s.prompt}
                             </strong>
                             <div className="flex flex-wrap items-center gap-2">
@@ -1104,32 +1104,32 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                               <Badge variant="info">
                                 Avg {s.avg_answer_seconds ?? 0}s
                               </Badge>
-                              <span className="font-mono text-xs font-bold text-cyan-400">
+                              <span className="font-mono text-xs font-bold text-secondary">
                                 {pct}% ({s.correct_answers}/{s.total_answers})
                               </span>
                             </div>
                           </div>
-                          <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
                             <div
-                              className="h-full bg-gradient-to-r from-indigo-500 to-cyan-400"
+                              className="h-full bg-secondary"
                               style={{ width: `${pct}%` }}
                             />
                           </div>
 
                           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3">
-                              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                            <div className="rounded-xl border border-success/40 bg-surface-card p-3">
+                              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-success">
                                 <CheckCircle2 className="h-3.5 w-3.5" /> Answered Correctly (
                                 {s.correct_students.length})
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {s.correct_students.length === 0 ? (
-                                  <span className="text-xs text-slate-500">None</span>
+                                  <span className="text-xs text-muted">None</span>
                                 ) : (
                                   s.correct_students.map((st, i) => (
                                     <span
                                       key={i}
-                                      className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300"
+                                      className="rounded-full border border-success/30 bg-success-container px-2.5 py-0.5 text-[11px] font-semibold text-success-text"
                                     >
                                       {st.student_name} ({st.roll_no || st.student_id})
                                     </span>
@@ -1138,19 +1138,19 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                               </div>
                             </div>
 
-                            <div className="rounded-xl border border-rose-500/25 bg-rose-500/[0.04] p-3">
-                              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-rose-400">
+                            <div className="rounded-xl border border-error/40 bg-surface-card p-3">
+                              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-error">
                                 <XCircle className="h-3.5 w-3.5" /> Answered Wrong (
                                 {s.wrong_students.length})
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {s.wrong_students.length === 0 ? (
-                                  <span className="text-xs text-slate-500">None</span>
+                                  <span className="text-xs text-muted">None</span>
                                 ) : (
                                   s.wrong_students.map((st, i) => (
                                     <span
                                       key={i}
-                                      className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300"
+                                      className="rounded-full border border-error/30 bg-error-container px-2.5 py-0.5 text-[11px] font-semibold text-error-text"
                                     >
                                       {st.student_name} ({st.roll_no || st.student_id})
                                     </span>
@@ -1174,16 +1174,16 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create New Quiz">
         <form onSubmit={handleCreateQuiz} className="space-y-3.5">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-400">Quiz Title</label>
+            <label className="mb-1 block text-xs font-semibold text-muted">Quiz Title</label>
             <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} required />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-400">Description</label>
+            <label className="mb-1 block text-xs font-semibold text-muted">Description</label>
             <Input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-400">
+              <label className="mb-1 block text-xs font-semibold text-muted">
                 Time Limit (min)
               </label>
               <Input
@@ -1195,7 +1195,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-400">
+              <label className="mb-1 block text-xs font-semibold text-muted">
                 Max Strikes
               </label>
               <Input
@@ -1208,12 +1208,13 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
               />
             </div>
           </div>
-          <div className="flex gap-4 text-xs text-slate-300">
+          <div className="flex gap-4 text-xs text-fg">
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
                 checked={newShuffleQ}
                 onChange={(e) => setNewShuffleQ(e.target.checked)}
+                className="accent-primary"
               />
               Shuffle Questions
             </label>
@@ -1222,6 +1223,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                 type="checkbox"
                 checked={newShuffleO}
                 onChange={(e) => setNewShuffleO(e.target.checked)}
+                className="accent-primary"
               />
               Shuffle Options
             </label>
@@ -1240,7 +1242,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       >
         <form onSubmit={handleChangePassword} className="space-y-3.5">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-400">
+            <label className="mb-1 block text-xs font-semibold text-muted">
               Current Password / PIN
             </label>
             <Input
@@ -1251,7 +1253,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-400">
+            <label className="mb-1 block text-xs font-semibold text-muted">
               New Password / PIN (min 3 chars)
             </label>
             <Input
@@ -1263,7 +1265,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-400">
+            <label className="mb-1 block text-xs font-semibold text-muted">
               Confirm New Password
             </label>
             <Input
@@ -1293,10 +1295,10 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       >
         {timelineAttempt && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-surface-low p-3">
               <div>
-                <div className="text-xs text-slate-400">{timelineAttempt.student_id}</div>
-                <div className="text-sm font-bold text-white">
+                <div className="font-mono text-xs text-muted">{timelineAttempt.student_id}</div>
+                <div className="text-sm font-bold text-fg">
                   Risk Score: {timelineAttempt.risk_score ?? 0}/100 ({timelineAttempt.risk_tier || 'Clean'})
                 </div>
               </div>
@@ -1315,24 +1317,24 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
             <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
               {(timelineAttempt.violation_timeline || []).length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-400">
+                <p className="py-6 text-center text-xs text-muted">
                   No violations recorded — clean attempt.
                 </p>
               ) : (
                 timelineAttempt.violation_timeline?.map((v, i) => (
                   <div
                     key={v.id}
-                    className="rounded-xl border border-rose-500/25 border-l-4 border-l-rose-500 bg-rose-500/[0.06] p-3 text-xs"
+                    className="rounded-xl border border-error/40 border-l-4 border-l-error bg-error-container p-3 text-xs text-error-text"
                   >
                     <div className="mb-1 flex items-center justify-between">
-                      <span className="font-bold text-white">
+                      <span className="font-bold">
                         #{i + 1} · {v.event_type}
                       </span>
-                      <span className="font-mono text-[11px] text-amber-300">
+                      <span className="font-mono text-[11px] opacity-85">
                         +{v.weight ?? 15} risk · {new Date(v.created_at).toLocaleTimeString()}
                       </span>
                     </div>
-                    <p className="text-rose-200">{v.details}</p>
+                    <p>{v.details}</p>
                   </div>
                 ))
               )}
@@ -1344,14 +1346,14 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       {/* QR JOIN MODAL */}
       <Modal open={qrOpen} onClose={() => setQrOpen(false)} title="Join from Phone or Laptop">
         <div className="text-center">
-          <p className="mb-4 text-xs text-slate-400">
+          <p className="mb-4 text-xs text-muted">
             Scan on a phone or open the link below in any laptop/desktop browser:
           </p>
           <div
-            className="mx-auto mb-3 inline-block rounded-2xl bg-white p-3"
+            className="mx-auto mb-3 inline-block rounded-2xl border border-hairline bg-white p-3"
             dangerouslySetInnerHTML={{ __html: generateQrSvg(joinUrl, 210) }}
           />
-          <div className="mb-2 break-all font-mono text-xs text-cyan-400">{joinUrl}</div>
+          <div className="mb-2 break-all font-mono text-xs text-secondary">{joinUrl}</div>
           <Button
             variant="ghost"
             size="sm"
@@ -1363,7 +1365,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
           >
             <Copy className="h-3.5 w-3.5" /> Copy Join Link
           </Button>
-          <div className="font-mono text-2xl font-extrabold tracking-[0.2em] text-white">
+          <div className="font-mono text-2xl font-extrabold tracking-[0.2em] text-fg">
             {currentQuiz?.join_code}
           </div>
         </div>

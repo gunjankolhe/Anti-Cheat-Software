@@ -14,9 +14,9 @@ function GaugeMesh({
   const coreRef = useRef<THREE.Mesh>(null);
 
   const colorHex = useMemo(() => {
-    if (riskScore >= 65) return '#ef4444';
-    if (riskScore >= 30) return '#f59e0b';
-    return '#10b981';
+    if (riskScore >= 65) return '#FF6F7A';
+    if (riskScore >= 30) return '#FFB780';
+    return '#67DCA4';
   }, [riskScore]);
 
   useFrame((state, delta) => {
@@ -38,7 +38,7 @@ function GaugeMesh({
       {/* Background track ring */}
       <mesh>
         <torusGeometry args={[1.3, 0.1, 16, 64]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.6} />
+        <meshStandardMaterial color="#4F463F" roughness={0.65} />
       </mesh>
       {/* Active risk arc */}
       <mesh ref={ringRef}>
@@ -46,8 +46,8 @@ function GaugeMesh({
         <meshStandardMaterial
           color={colorHex}
           emissive={colorHex}
-          emissiveIntensity={0.8}
-          roughness={0.25}
+          emissiveIntensity={0.45}
+          roughness={0.3}
         />
       </mesh>
       {/* Pulsing center core */}
@@ -56,9 +56,9 @@ function GaugeMesh({
         <meshStandardMaterial
           color={colorHex}
           emissive={colorHex}
-          emissiveIntensity={0.55}
-          metalness={0.6}
-          roughness={0.25}
+          emissiveIntensity={0.35}
+          metalness={0.55}
+          roughness={0.3}
         />
       </mesh>
     </group>
@@ -68,10 +68,10 @@ function GaugeMesh({
 export const IntegrityGaugeFallback: React.FC<{ riskScore: number }> = ({ riskScore }) => {
   const colorClass =
     riskScore >= 65
-      ? 'border-rose-500 text-rose-400 bg-rose-500/15'
+      ? 'border-error text-error-text bg-error-container'
       : riskScore >= 30
-      ? 'border-amber-500 text-amber-400 bg-amber-500/15'
-      : 'border-emerald-500 text-emerald-400 bg-emerald-500/15';
+      ? 'border-warning text-warning-text bg-warning-container'
+      : 'border-success text-success-text bg-success-container';
   return (
     <div
       aria-hidden="true"
@@ -100,8 +100,8 @@ const IntegrityGauge3D: React.FC<{
         camera={{ position: [0, 0, 3.8], fov: 45 }}
         gl={{ antialias: !isMobile, alpha: true }}
       >
-        <ambientLight intensity={0.7} />
-        <pointLight position={[3, 3, 4]} intensity={1.8} />
+        <ambientLight intensity={0.75} />
+        <pointLight position={[3, 3, 4]} intensity={1.7} />
         <GaugeMesh riskScore={riskScore} violationRate={violationRate} />
       </Canvas>
     </div>
@@ -109,4 +109,3 @@ const IntegrityGauge3D: React.FC<{
 };
 
 export default IntegrityGauge3D;
-

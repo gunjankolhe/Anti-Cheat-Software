@@ -17,14 +17,14 @@ function ScoreBadgeMesh({ colorHex }: { colorHex: string }) {
         <meshStandardMaterial
           color={colorHex}
           emissive={colorHex}
-          emissiveIntensity={0.45}
-          metalness={0.75}
-          roughness={0.2}
+          emissiveIntensity={0.35}
+          metalness={0.7}
+          roughness={0.28}
         />
       </mesh>
       <mesh rotation={[Math.PI / 2.2, 0, 0]}>
         <torusGeometry args={[1.38, 0.05, 12, 48]} />
-        <meshBasicMaterial color="#e0e7ff" transparent opacity={0.75} />
+        <meshBasicMaterial color="#F1E3D8" transparent opacity={0.65} />
       </mesh>
     </group>
   );
@@ -80,7 +80,7 @@ function OneTimeBurst({ count, colorHex }: { count: number; colorHex: string }) 
 export const ResultBadgeFallback: React.FC<{ pct: number }> = ({ pct }) => (
   <div
     aria-hidden="true"
-    className="mx-auto mb-3 grid h-20 w-20 place-items-center rounded-full border-2 border-indigo-400/50 bg-indigo-500/15 font-mono text-xl font-extrabold text-indigo-200"
+    className="mx-auto mb-3 grid h-20 w-20 place-items-center rounded-full border-2 border-primary/60 bg-surface-hover font-mono text-xl font-extrabold text-primary"
   >
     {pct}%
   </div>
@@ -93,7 +93,7 @@ const ResultBadge3D: React.FC<{ pct: number; locked: boolean }> = ({ pct, locked
     return <ResultBadgeFallback pct={pct} />;
   }
 
-  const colorHex = locked ? '#ef4444' : pct >= 70 ? '#10b981' : '#6366f1';
+  const colorHex = locked ? '#FF6F7A' : pct >= 70 ? '#67DCA4' : '#E6C188';
 
   return (
     <div aria-hidden="true" className="mx-auto mb-2 h-28 w-28">
@@ -104,7 +104,7 @@ const ResultBadge3D: React.FC<{ pct: number; locked: boolean }> = ({ pct, locked
         gl={{ antialias: !isMobile, alpha: true }}
       >
         <ambientLight intensity={0.8} />
-        <pointLight position={[3, 3, 4]} intensity={2} />
+        <pointLight position={[3, 3, 4]} intensity={1.8} />
         <ScoreBadgeMesh colorHex={colorHex} />
         {!locked && <OneTimeBurst count={isMobile ? 28 : 65} colorHex={colorHex} />}
       </Canvas>
@@ -113,4 +113,3 @@ const ResultBadge3D: React.FC<{ pct: number; locked: boolean }> = ({ pct, locked
 };
 
 export default ResultBadge3D;
-
