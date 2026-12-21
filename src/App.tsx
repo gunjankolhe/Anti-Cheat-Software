@@ -167,7 +167,7 @@ export function App() {
             notify={notify}
           />
         ) : (
-          <InstructorConsole notify={notify} />
+          <InstructorConsole notify={notify} isDark={isDark} />
         )}
       </main>
 

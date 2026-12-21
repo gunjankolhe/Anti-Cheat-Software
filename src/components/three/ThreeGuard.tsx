@@ -147,3 +147,20 @@ export const ResultBadgeFallback: React.FC<{ pct: number }> = ({ pct }) => (
   </div>
 );
 
+export const InstructorSceneFallback: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="relative grid h-full w-full place-items-center overflow-hidden rounded-2xl border border-hairline bg-surface-low"
+  >
+    <svg className="h-44 w-44" viewBox="0 0 200 200" fill="none">
+      <circle cx="100" cy="100" r="78" stroke="var(--border)" strokeWidth="1" strokeDasharray="4 4" />
+      <ellipse cx="100" cy="100" rx="74" ry="28" stroke="var(--primary)" strokeWidth="1.5" transform="rotate(-18 100 100)" />
+      <ellipse cx="100" cy="100" rx="64" ry="24" stroke="var(--secondary)" strokeWidth="1.5" transform="rotate(24 100 100)" />
+      <polygon points="100,58 134,78 134,122 100,142 66,122 66,78" stroke="var(--primary)" strokeWidth="2" />
+      <circle cx="100" cy="100" r="14" stroke="var(--secondary)" strokeWidth="2" />
+      <circle cx="168" cy="82" r="5" fill="var(--secondary)" />
+      <circle cx="42" cy="126" r="4.5" fill="var(--primary)" />
+    </svg>
+  </div>
+);
+

@@ -24,20 +24,22 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Badge, Button, Card, Input, Modal, Textarea } from '@/components/ui/primitives';
-import { IntegrityGaugeFallback, LazyThreeWrapper } from '@/components/three/ThreeGuard';
+import { InstructorSceneFallback, IntegrityGaugeFallback, LazyThreeWrapper } from '@/components/three/ThreeGuard';
 import { generateQrSvg } from '@/lib/qr';
 import { cn } from '@/lib/utils';
 import type { AttemptInfo, MonitorData, Question, Quiz, QuizStatus } from '@/types';
 
 const IntegrityGauge3D = React.lazy(() => import('@/components/three/IntegrityGauge3D'));
+const InstructorScene3D = React.lazy(() => import('@/components/three/InstructorScene3D'));
 
 interface Props {
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+  isDark?: boolean;
 }
 
 type InstructorTab = 'proctor' | 'questions' | 'analytics';
 
-export const InstructorConsole: React.FC<Props> = ({ notify }) => {
+export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) => {
   const [pin, setPin] = useState(() => sessionStorage.getItem('pp_instructor_pin') || '');
   const [pinInput, setPinInput] = useState('');
   const [authed, setAuthed] = useState(false);
@@ -452,48 +454,11 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
               risk-ranked violation timelines, and export results with one click.
             </p>
 
-            {/* Clean 2D Tonal Dashboard Preview Graphic */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Card className="p-4">
-                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-primary">
-                  <Activity className="h-4 w-4" />
-                  <span>2s Live Roster</span>
-                </div>
-                <div className="font-mono text-2xl font-extrabold text-fg">24/24</div>
-                <p className="mt-1 text-[11px] text-muted">Active sessions synced</p>
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                  <div className="h-full w-4/5 bg-success" />
-                </div>
-              </Card>
-
-              <Card className="p-4">
-                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-secondary">
-                  <BarChart3 className="h-4 w-4" />
-                  <span>Risk Engine</span>
-                </div>
-                <div className="font-mono text-2xl font-extrabold text-fg">0–100</div>
-                <p className="mt-1 text-[11px] text-muted">Weighted integrity score</p>
-                <div className="mt-3 flex items-end gap-1.5 h-4">
-                  <span className="h-2 w-full rounded-sm bg-success/70" />
-                  <span className="h-3 w-full rounded-sm bg-warning/70" />
-                  <span className="h-4 w-full rounded-sm bg-primary/80" />
-                  <span className="h-2.5 w-full rounded-sm bg-secondary/70" />
-                </div>
-              </Card>
-
-              <Card className="p-4">
-                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-fg">
-                  <FileSpreadsheet className="h-4 w-4 text-primary" />
-                  <span>Bulk Import</span>
-                </div>
-                <div className="font-mono text-2xl font-extrabold text-fg">4</div>
-                <p className="mt-1 text-[11px] text-muted">DOCX, XLSX, CSV &amp; JSON</p>
-                <div className="mt-3 flex gap-1">
-                  <span className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-[9px] text-muted border border-hairline">.docx</span>
-                  <span className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-[9px] text-muted border border-hairline">.xlsx</span>
-                  <span className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-[9px] text-muted border border-hairline">.csv</span>
-                </div>
-              </Card>
+            {/* Interactive 3D Classroom Command Orrery */}
+            <div className="h-64 w-full sm:h-72 lg:h-80">
+              <LazyThreeWrapper fallback={<InstructorSceneFallback />}>
+                <InstructorScene3D isDark={isDark} />
+              </LazyThreeWrapper>
             </div>
           </motion.div>
 
