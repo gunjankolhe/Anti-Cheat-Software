@@ -46,8 +46,8 @@ export function App() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface text-fg transition-colors duration-200">
-      {/* Full-page interactive PixelBlast background (hidden during active exam) */}
-      {!inExam && (
+      {/* Full-page interactive PixelBlast background (student landing only) */}
+      {mode === 'student' && !inExam && (
         <div className="pointer-events-none fixed inset-0 z-0">
           <PixelBlast
             variant="square"

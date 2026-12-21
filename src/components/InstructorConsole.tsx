@@ -424,36 +424,119 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
   if (!authed) {
     return (
-      <div className="mx-auto max-w-md px-4 pt-10">
-        <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
-          <Card>
-            <Badge variant="cyan" className="mb-3">
-              <Shield className="h-3.5 w-3.5" /> Instructor Command Center
-            </Badge>
-            <h2 className="font-display text-2xl font-extrabold text-fg">Enter Instructor Password</h2>
-            <p className="mt-1 mb-5 text-sm text-muted">
-              Default PIN is <code className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-fg">1234</code>. You
-              can change it anytime inside the dashboard.
+      <div className="mx-auto max-w-6xl px-4 pb-24 pt-10 md:pb-16 lg:pt-14">
+        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.15fr_440px] xl:gap-12">
+          {/* Left Command Center Showcase */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="space-y-6"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="cyan">
+                <Shield className="h-3.5 w-3.5" /> Instructor Command Center
+              </Badge>
+              <Badge variant="live">
+                <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
+                Live Proctoring
+              </Badge>
+            </div>
+
+            <h1 className="fluid-h1 font-display font-extrabold tracking-tight text-fg">
+              Monitor Every Quiz in{' '}
+              <span className="text-primary">Real Time</span>
+            </h1>
+
+            <p className="max-w-xl text-sm text-muted sm:text-base">
+              Launch rooms in seconds, track tab switches and fullscreen exits live, review
+              risk-ranked violation timelines, and export results with one click.
             </p>
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-muted">
-                  Access Password / PIN
-                </label>
-                <Input
-                  type="password"
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  required
-                  className="text-center font-mono text-lg tracking-widest"
-                />
+
+            {/* Clean 2D Tonal Dashboard Preview Graphic */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Card className="p-4">
+                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-primary">
+                  <Activity className="h-4 w-4" />
+                  <span>2s Live Roster</span>
+                </div>
+                <div className="font-mono text-2xl font-extrabold text-fg">24/24</div>
+                <p className="mt-1 text-[11px] text-muted">Active sessions synced</p>
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                  <div className="h-full w-4/5 bg-success" />
+                </div>
+              </Card>
+
+              <Card className="p-4">
+                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-secondary">
+                  <BarChart3 className="h-4 w-4" />
+                  <span>Risk Engine</span>
+                </div>
+                <div className="font-mono text-2xl font-extrabold text-fg">0–100</div>
+                <p className="mt-1 text-[11px] text-muted">Weighted integrity score</p>
+                <div className="mt-3 flex items-end gap-1.5 h-4">
+                  <span className="h-2 w-full rounded-sm bg-success/70" />
+                  <span className="h-3 w-full rounded-sm bg-warning/70" />
+                  <span className="h-4 w-full rounded-sm bg-primary/80" />
+                  <span className="h-2.5 w-full rounded-sm bg-secondary/70" />
+                </div>
+              </Card>
+
+              <Card className="p-4">
+                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-fg">
+                  <FileSpreadsheet className="h-4 w-4 text-primary" />
+                  <span>Bulk Import</span>
+                </div>
+                <div className="font-mono text-2xl font-extrabold text-fg">4</div>
+                <p className="mt-1 text-[11px] text-muted">DOCX, XLSX, CSV &amp; JSON</p>
+                <div className="mt-3 flex gap-1">
+                  <span className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-[9px] text-muted border border-hairline">.docx</span>
+                  <span className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-[9px] text-muted border border-hairline">.xlsx</span>
+                  <span className="rounded bg-surface-low px-1.5 py-0.5 font-mono text-[9px] text-muted border border-hairline">.csv</span>
+                </div>
+              </Card>
+            </div>
+          </motion.div>
+
+          {/* Right Login Card */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.06 }}
+          >
+            <Card className="tilt-card">
+              <div className="mb-4 grid h-11 w-11 place-items-center rounded-xl border border-hairline bg-surface-low text-primary">
+                <KeyRound className="h-5 w-5" />
               </div>
-              <Button type="submit" size="lg">
-                Unlock Console
-              </Button>
-            </form>
-          </Card>
-        </motion.div>
+              <h2 className="font-display text-2xl font-extrabold text-fg">
+                Enter Instructor Password
+              </h2>
+              <p className="mt-1 mb-5 text-sm text-muted">
+                Default PIN is{' '}
+                <code className="rounded border border-hairline bg-surface-low px-1.5 py-0.5 font-mono text-fg">
+                  1234
+                </code>
+                . You can change it anytime inside the dashboard.
+              </p>
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-muted">
+                    Access Password / PIN
+                  </label>
+                  <Input
+                    type="password"
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                    required
+                    className="text-center font-mono text-lg tracking-widest"
+                  />
+                </div>
+                <Button type="submit" size="lg">
+                  Unlock Console
+                </Button>
+              </form>
+            </Card>
+          </motion.div>
+        </div>
       </div>
     );
   }
