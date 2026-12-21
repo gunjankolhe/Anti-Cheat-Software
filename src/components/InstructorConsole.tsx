@@ -208,8 +208,13 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
   const detailsCacheRef = useRef<Map<number, { quiz: Quiz; questions: Question[] }>>(new Map());
   const monitorCacheRef = useRef<Map<number, MonitorData>>(new Map());
-  const monitorInFlightRef = useRef(false);
+  const selectedQuizIdRef = useRef<number | null>(null);
+  const monitorInFlightQuizRef = useRef<number | null>(null);
+  const detailsAbortRef = useRef<AbortController | null>(null);
+  const monitorAbortRef = useRef<AbortController | null>(null);
   const verifiedPinRef = useRef<string>('');
+
+  selectedQuizIdRef.current = selectedQuizId;
 
   // Modals
   const [createOpen, setCreateOpen] = useState(false);
@@ -299,28 +304,46 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   }, [pin, notify]);
 
   const loadQuizDetails = useCallback(
-    async (qid: number) => {
-      const res = await fetch(`/api/instructor/quizzes/${qid}/details`, { headers: headers() });
-      if (!res.ok) return;
-      const data = await res.json();
-      detailsCacheRef.current.set(qid, data);
-      setQuizDetails(data);
+    async (qid: number, signal?: AbortSignal) => {
+      try {
+        const res = await fetch(`/api/instructor/quizzes/${qid}/details`, {
+          headers: headers(),
+          signal,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        detailsCacheRef.current.set(qid, data);
+        if (selectedQuizIdRef.current === qid) {
+          setQuizDetails(data);
+        }
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
+      }
     },
     [headers]
   );
 
   const refreshMonitor = useCallback(
-    async (qid: number) => {
-      if (monitorInFlightRef.current) return;
-      monitorInFlightRef.current = true;
+    async (qid: number, options?: { force?: boolean; signal?: AbortSignal }) => {
+      if (!options?.force && monitorInFlightQuizRef.current === qid) return;
+      monitorInFlightQuizRef.current = qid;
       try {
-        const res = await fetch(`/api/instructor/quizzes/${qid}/monitor`, { headers: headers() });
+        const res = await fetch(`/api/instructor/quizzes/${qid}/monitor`, {
+          headers: headers(),
+          signal: options?.signal,
+        });
         if (!res.ok) return;
         const data: MonitorData = await res.json();
         monitorCacheRef.current.set(qid, data);
-        setMonitor(data);
+        if (selectedQuizIdRef.current === qid) {
+          setMonitor(data);
+        }
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
       } finally {
-        monitorInFlightRef.current = false;
+        if (monitorInFlightQuizRef.current === qid) {
+          monitorInFlightQuizRef.current = null;
+        }
       }
     },
     [headers]
@@ -359,18 +382,36 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     };
   }, [pin, verifyPin, loadServerInfo, loadQuizzes]);
 
-  // Load selected quiz details immediately from cache (if available) + revalidate in parallel
+  // Load selected quiz details immediately from cache (if available) + abort stale requests
   useEffect(() => {
     if (!authed || !selectedQuizId) return;
+    detailsAbortRef.current?.abort();
+    monitorAbortRef.current?.abort();
+    const detailsController = new AbortController();
+    const monitorController = new AbortController();
+    detailsAbortRef.current = detailsController;
+    monitorAbortRef.current = monitorController;
+    monitorInFlightQuizRef.current = null;
+
     const cachedDetails = detailsCacheRef.current.get(selectedQuizId);
     const cachedMonitor = monitorCacheRef.current.get(selectedQuizId);
     setQuizDetails(cachedDetails ?? null);
     setMonitor(cachedMonitor ?? null);
     setLoadingQuizData(!cachedDetails);
 
-    Promise.all([loadQuizDetails(selectedQuizId), refreshMonitor(selectedQuizId)]).finally(() => {
-      setLoadingQuizData(false);
+    Promise.all([
+      loadQuizDetails(selectedQuizId, detailsController.signal),
+      refreshMonitor(selectedQuizId, { force: true, signal: monitorController.signal }),
+    ]).finally(() => {
+      if (selectedQuizIdRef.current === selectedQuizId) {
+        setLoadingQuizData(false);
+      }
     });
+
+    return () => {
+      detailsController.abort();
+      monitorController.abort();
+    };
   }, [authed, selectedQuizId, loadQuizDetails, refreshMonitor]);
 
   // Smooth polling (paused on hidden tabs, skipped on questions tab, no overlapping requests)
@@ -405,6 +446,9 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   };
 
   const handleLogout = () => {
+    detailsAbortRef.current?.abort();
+    monitorAbortRef.current?.abort();
+    monitorInFlightQuizRef.current = null;
     verifiedPinRef.current = '';
     detailsCacheRef.current.clear();
     monitorCacheRef.current.clear();
@@ -743,9 +787,10 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     );
   }
 
-  const currentQuiz = quizDetails?.quiz;
-  const attempts = monitor?.attempts || [];
-  const violations = monitor?.violations || [];
+  const currentQuiz =
+    quizDetails && quizDetails.quiz.id === selectedQuizId ? quizDetails.quiz : undefined;
+  const attempts = currentQuiz ? monitor?.attempts || [] : [];
+  const violations = currentQuiz ? monitor?.violations || [] : [];
   const activeCount = attempts.filter((a) => a.status === 'in_progress').length;
   const submittedCount = attempts.filter((a) => a.status === 'submitted').length;
   const lockedCount = attempts.filter((a) => a.status === 'locked').length;
