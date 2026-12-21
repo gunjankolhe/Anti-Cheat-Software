@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  GraduationCap,
   KeyRound,
   Lock,
   Play,
@@ -24,32 +25,191 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Badge, Button, Card, Input, Modal, Textarea } from '@/components/ui/primitives';
-import { InstructorSceneFallback, IntegrityGaugeFallback, LazyThreeWrapper } from '@/components/three/ThreeGuard';
 import { generateQrSvg } from '@/lib/qr';
 import { cn } from '@/lib/utils';
 import type { AttemptInfo, MonitorData, Question, Quiz, QuizStatus } from '@/types';
 
-const IntegrityGauge3D = React.lazy(() => import('@/components/three/IntegrityGauge3D'));
-const InstructorScene3D = React.lazy(() => import('@/components/three/InstructorScene3D'));
-
 interface Props {
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
-  isDark?: boolean;
 }
 
 type InstructorTab = 'proctor' | 'questions' | 'analytics';
 
-export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) => {
+const SkeletonBlock: React.FC<{ className?: string }> = ({ className }) => (
+  <div className={cn('animate-pulse rounded-lg bg-surface-hover', className)} />
+);
+
+const IntegrityRadialGauge: React.FC<{ riskScore: number }> = ({ riskScore }) => {
+  const clamped = Math.max(0, Math.min(100, Math.round(riskScore)));
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  const offset = circ - (clamped / 100) * circ;
+  const strokeColor =
+    clamped >= 65 ? 'var(--error)' : clamped >= 30 ? 'var(--warning)' : 'var(--success)';
+  const textColor =
+    clamped >= 65 ? 'text-error' : clamped >= 30 ? 'text-warning' : 'text-success';
+
+  return (
+    <div className="relative grid h-24 w-24 shrink-0 place-items-center" aria-hidden="true">
+      <svg className="h-24 w-24 -rotate-90" viewBox="0 0 100 100">
+        <circle
+          cx="50"
+          cy="50"
+          r={r}
+          fill="none"
+          stroke="var(--border)"
+          strokeWidth="8"
+          opacity="0.45"
+        />
+        <circle
+          cx="50"
+          cy="50"
+          r={r}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          style={{ transition: 'stroke-dashoffset 0.4s ease, stroke 0.25s ease' }}
+        />
+      </svg>
+      <span className={cn('absolute font-mono text-xl font-extrabold', textColor)}>{clamped}</span>
+    </div>
+  );
+};
+
+const EducationIllustration: React.FC = () => (
+  <svg
+    viewBox="0 0 320 190"
+    fill="none"
+    className="mx-auto w-full max-w-[300px]"
+    aria-hidden="true"
+  >
+    {/* Subtle arched backdrop */}
+    <rect x="20" y="20" width="280" height="150" rx="18" fill="var(--surface-low)" stroke="var(--border)" strokeWidth="1.2" />
+
+    {/* Stack of books on bottom left */}
+    <rect x="44" y="128" width="66" height="13" rx="3" fill="var(--surface-hover)" stroke="var(--border)" strokeWidth="1.2" />
+    <rect x="48" y="114" width="58" height="13" rx="3" fill="var(--primary)" fillOpacity="0.22" stroke="var(--primary)" strokeWidth="1.2" />
+    <rect x="42" y="142" width="72" height="13" rx="3" fill="var(--secondary)" fillOpacity="0.2" stroke="var(--secondary)" strokeWidth="1.2" />
+
+    {/* Exam / Quiz sheet centered */}
+    <rect x="118" y="42" width="96" height="114" rx="10" fill="var(--surface-card)" stroke="var(--border)" strokeWidth="1.5" />
+    <rect x="134" y="58" width="44" height="7" rx="3.5" fill="var(--primary)" fillOpacity="0.85" />
+    {/* Question rows with checkmarks */}
+    <circle cx="139" cy="82" r="6" fill="var(--success-container)" stroke="var(--success)" strokeWidth="1.2" />
+    <path d="M136.5 82l1.8 1.8 3.2-3.6" stroke="var(--success-text)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    <rect x="152" y="79" width="46" height="6" rx="3" fill="var(--border)" />
+
+    <circle cx="139" cy="103" r="6" fill="var(--success-container)" stroke="var(--success)" strokeWidth="1.2" />
+    <path d="M136.5 103l1.8 1.8 3.2-3.6" stroke="var(--success-text)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    <rect x="152" y="100" width="38" height="6" rx="3" fill="var(--border)" />
+
+    <circle cx="139" cy="124" r="6" fill="var(--surface-hover)" stroke="var(--primary)" strokeWidth="1.2" />
+    <rect x="152" y="121" width="44" height="6" rx="3" fill="var(--border)" />
+
+    {/* Mini score bar on sheet */}
+    <rect x="134" y="140" width="64" height="5" rx="2.5" fill="var(--surface-hover)" />
+    <rect x="134" y="140" width="48" height="5" rx="2.5" fill="var(--secondary)" />
+
+    {/* Graduation Cap badge floating top-left */}
+    <circle cx="76" cy="70" r="24" fill="var(--surface-card)" stroke="var(--primary)" strokeWidth="1.4" />
+    <path d="M76 58l17 8-17 8-17-8 17-8z" fill="var(--primary)" fillOpacity="0.3" stroke="var(--primary)" strokeWidth="1.5" strokeLinejoin="round" />
+    <path d="M66 71v8c0 2.5 4.5 5 10 5s10-2.5 10-5v-8" stroke="var(--primary)" strokeWidth="1.4" strokeLinecap="round" />
+    <path d="M93 66v11" stroke="var(--primary)" strokeWidth="1.4" strokeLinecap="round" />
+
+    {/* Integrity Shield floating top-right */}
+    <circle cx="246" cy="74" r="24" fill="var(--surface-card)" stroke="var(--secondary)" strokeWidth="1.4" />
+    <path
+      d="M246 58l12 5v9c0 8-5.2 14-12 16-6.8-2-12-8-12-16v-9l12-5z"
+      fill="var(--secondary)"
+      fillOpacity="0.22"
+      stroke="var(--secondary)"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
+    <path d="M241 74l3.5 3.5 7-7.5" stroke="var(--secondary)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+
+    {/* Analytics mini card bottom-right */}
+    <rect x="224" y="116" width="54" height="39" rx="8" fill="var(--surface-card)" stroke="var(--border)" strokeWidth="1.2" />
+    <rect x="234" y="136" width="6" height="11" rx="1.5" fill="var(--primary)" fillOpacity="0.55" />
+    <rect x="244" y="130" width="6" height="17" rx="1.5" fill="var(--secondary)" />
+    <rect x="254" y="124" width="6" height="23" rx="1.5" fill="var(--primary)" />
+    <rect x="264" y="133" width="6" height="14" rx="1.5" fill="var(--secondary)" fillOpacity="0.65" />
+  </svg>
+);
+
+const InstructorDashboardSkeleton: React.FC = () => (
+  <div className="mx-auto max-w-[1600px] space-y-5 px-4 pb-24 pt-6 md:pb-16">
+    <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
+      <div className="space-y-2">
+        <SkeletonBlock className="h-6 w-60" />
+        <SkeletonBlock className="h-3.5 w-72" />
+      </div>
+      <div className="flex gap-2">
+        <SkeletonBlock className="h-10 w-28 rounded-xl" />
+        <SkeletonBlock className="h-10 w-36 rounded-xl" />
+        <SkeletonBlock className="h-10 w-20 rounded-xl" />
+      </div>
+    </Card>
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[310px_1fr]">
+      <Card className="space-y-3 p-5">
+        <SkeletonBlock className="h-4 w-28" />
+        <SkeletonBlock className="h-20 w-full rounded-xl" />
+        <SkeletonBlock className="h-20 w-full rounded-xl" />
+        <SkeletonBlock className="h-20 w-full rounded-xl" />
+      </Card>
+      <div className="space-y-4">
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div className="space-y-2">
+            <SkeletonBlock className="h-5 w-40" />
+            <SkeletonBlock className="h-6 w-64" />
+            <SkeletonBlock className="h-3.5 w-48" />
+          </div>
+          <div className="flex gap-2">
+            <SkeletonBlock className="h-10 w-24 rounded-xl" />
+            <SkeletonBlock className="h-10 w-24 rounded-xl" />
+            <SkeletonBlock className="h-10 w-28 rounded-xl" />
+          </div>
+        </Card>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+          <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+          <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+          <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+        </div>
+        <Card className="space-y-3 p-5">
+          <SkeletonBlock className="h-5 w-52" />
+          <SkeletonBlock className="h-10 w-full" />
+          <SkeletonBlock className="h-10 w-full" />
+          <SkeletonBlock className="h-10 w-full" />
+        </Card>
+      </div>
+    </div>
+  </div>
+);
+
+export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const [pin, setPin] = useState(() => sessionStorage.getItem('pp_instructor_pin') || '');
   const [pinInput, setPinInput] = useState('');
   const [authed, setAuthed] = useState(false);
+  const [authChecking, setAuthChecking] = useState(() => !!sessionStorage.getItem('pp_instructor_pin'));
+  const [submittingLogin, setSubmittingLogin] = useState(false);
 
   const [joinBaseUrl, setJoinBaseUrl] = useState(window.location.origin);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [loadingQuizzes, setLoadingQuizzes] = useState(false);
   const [selectedQuizId, setSelectedQuizId] = useState<number | null>(null);
   const [quizDetails, setQuizDetails] = useState<{ quiz: Quiz; questions: Question[] } | null>(null);
   const [monitor, setMonitor] = useState<MonitorData | null>(null);
+  const [loadingQuizData, setLoadingQuizData] = useState(false);
   const [activeTab, setActiveTab] = useState<InstructorTab>('proctor');
+
+  const detailsCacheRef = useRef<Map<number, { quiz: Quiz; questions: Question[] }>>(new Map());
+  const monitorCacheRef = useRef<Map<number, MonitorData>>(new Map());
+  const monitorInFlightRef = useRef(false);
+  const verifiedPinRef = useRef<string>('');
 
   // Modals
   const [createOpen, setCreateOpen] = useState(false);
@@ -110,12 +270,18 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
     }
   }, []);
 
-  const loadQuizzes = useCallback(async () => {
+  const loadQuizzes = useCallback(async (overridePin?: string) => {
+    const activePin = overridePin ?? pin;
+    setLoadingQuizzes(true);
     try {
-      let res = await fetch('/api/instructor/quizzes', { headers: headers() });
+      const reqHeaders = {
+        'Content-Type': 'application/json',
+        'X-Instructor-Pin': activePin,
+      };
+      let res = await fetch('/api/instructor/quizzes', { headers: reqHeaders });
       if (!res.ok && res.status >= 500) {
-        await new Promise((r) => setTimeout(r, 600));
-        res = await fetch('/api/instructor/quizzes', { headers: headers() });
+        await new Promise((r) => setTimeout(r, 400));
+        res = await fetch('/api/instructor/quizzes', { headers: reqHeaders });
       }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -127,14 +293,17 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
       setSelectedQuizId((prev) => prev ?? (list.length > 0 ? list[0].id : null));
     } catch {
       notify('Could not reach server to load quizzes', 'error');
+    } finally {
+      setLoadingQuizzes(false);
     }
-  }, [headers, notify]);
+  }, [pin, notify]);
 
   const loadQuizDetails = useCallback(
     async (qid: number) => {
       const res = await fetch(`/api/instructor/quizzes/${qid}/details`, { headers: headers() });
       if (!res.ok) return;
       const data = await res.json();
+      detailsCacheRef.current.set(qid, data);
       setQuizDetails(data);
     },
     [headers]
@@ -142,60 +311,110 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
 
   const refreshMonitor = useCallback(
     async (qid: number) => {
-      const res = await fetch(`/api/instructor/quizzes/${qid}/monitor`, { headers: headers() });
-      if (!res.ok) return;
-      const data: MonitorData = await res.json();
-      setMonitor(data);
+      if (monitorInFlightRef.current) return;
+      monitorInFlightRef.current = true;
+      try {
+        const res = await fetch(`/api/instructor/quizzes/${qid}/monitor`, { headers: headers() });
+        if (!res.ok) return;
+        const data: MonitorData = await res.json();
+        monitorCacheRef.current.set(qid, data);
+        setMonitor(data);
+      } finally {
+        monitorInFlightRef.current = false;
+      }
     },
     [headers]
   );
 
-  // Auto-login if session PIN exists
+  // Auto-login if session PIN exists (skips duplicate verify when just logged in via form)
   useEffect(() => {
     if (!pin) {
       setAuthed(false);
+      setAuthChecking(false);
       return;
     }
+    if (verifiedPinRef.current === pin) {
+      setAuthed(true);
+      setAuthChecking(false);
+      return;
+    }
+    let cancelled = false;
+    setAuthChecking(true);
     verifyPin(pin).then((ok) => {
+      if (cancelled) return;
       if (ok) {
+        verifiedPinRef.current = pin;
         setAuthed(true);
         loadServerInfo();
-        loadQuizzes();
+        loadQuizzes(pin);
       } else {
         setPin('');
         sessionStorage.removeItem('pp_instructor_pin');
         setAuthed(false);
       }
+      setAuthChecking(false);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [pin, verifyPin, loadServerInfo, loadQuizzes]);
 
-  // Load selected quiz details + 2s polling
+  // Load selected quiz details immediately from cache (if available) + revalidate in parallel
   useEffect(() => {
     if (!authed || !selectedQuizId) return;
-    loadQuizDetails(selectedQuizId);
-    refreshMonitor(selectedQuizId);
-    const id = window.setInterval(() => {
-      refreshMonitor(selectedQuizId);
-    }, 2000);
-    return () => window.clearInterval(id);
+    const cachedDetails = detailsCacheRef.current.get(selectedQuizId);
+    const cachedMonitor = monitorCacheRef.current.get(selectedQuizId);
+    setQuizDetails(cachedDetails ?? null);
+    setMonitor(cachedMonitor ?? null);
+    setLoadingQuizData(!cachedDetails);
+
+    Promise.all([loadQuizDetails(selectedQuizId), refreshMonitor(selectedQuizId)]).finally(() => {
+      setLoadingQuizData(false);
+    });
   }, [authed, selectedQuizId, loadQuizDetails, refreshMonitor]);
+
+  // Smooth polling (paused on hidden tabs, skipped on questions tab, no overlapping requests)
+  useEffect(() => {
+    if (!authed || !selectedQuizId || activeTab === 'questions') return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      refreshMonitor(selectedQuizId);
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [authed, selectedQuizId, activeTab, refreshMonitor]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const candidate = pinInput.trim();
-    if (await verifyPin(candidate)) {
-      sessionStorage.setItem('pp_instructor_pin', candidate);
-      setPin(candidate);
-      setPinInput('');
-    } else {
-      notify('Incorrect password / PIN', 'error');
+    setSubmittingLogin(true);
+    try {
+      if (await verifyPin(candidate)) {
+        verifiedPinRef.current = candidate;
+        sessionStorage.setItem('pp_instructor_pin', candidate);
+        setPin(candidate);
+        setPinInput('');
+        setAuthed(true);
+        loadServerInfo();
+        loadQuizzes(candidate);
+      } else {
+        notify('Incorrect password / PIN', 'error');
+      }
+    } finally {
+      setSubmittingLogin(false);
     }
   };
 
   const handleLogout = () => {
+    verifiedPinRef.current = '';
+    detailsCacheRef.current.clear();
+    monitorCacheRef.current.clear();
     sessionStorage.removeItem('pp_instructor_pin');
     setPin('');
     setAuthed(false);
+    setQuizzes([]);
+    setSelectedQuizId(null);
+    setQuizDetails(null);
+    setMonitor(null);
   };
 
   const handleCreateQuiz = async (e: React.FormEvent) => {
@@ -424,64 +643,81 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
     notify('Instructor password updated!', 'success');
   };
 
+  if (authChecking) {
+    return <InstructorDashboardSkeleton />;
+  }
+
   if (!authed) {
     return (
-      <div className="mx-auto max-w-6xl px-4 pb-24 pt-10 md:pb-16 lg:pt-14">
-        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.15fr_440px] xl:gap-12">
-          {/* Left Command Center Showcase */}
+      <div className="mx-auto flex min-h-[calc(100vh-84px)] max-w-5xl items-center px-4 pb-24 pt-8 md:pb-12">
+        <div className="grid w-full grid-cols-1 items-stretch gap-6 md:grid-cols-2">
+          {/* Left Symmetric Education Showcase Card */}
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            className="space-y-6"
+            transition={{ duration: 0.22 }}
+            className="flex"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="cyan">
-                <Shield className="h-3.5 w-3.5" /> Instructor Command Center
-              </Badge>
-              <Badge variant="live">
-                <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
-                Live Proctoring
-              </Badge>
-            </div>
+            <Card className="flex w-full flex-col justify-between gap-5 p-7 sm:p-8">
+              <div className="space-y-3 text-center">
+                <div className="flex justify-center gap-2">
+                  <Badge variant="cyan">
+                    <GraduationCap className="h-3.5 w-3.5" /> Educator Portal
+                  </Badge>
+                  <Badge variant="live">
+                    <Shield className="h-3.5 w-3.5" /> Proctored
+                  </Badge>
+                </div>
+                <h1 className="font-display text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
+                  Built for <span className="text-primary">Fair Classroom</span> Assessments
+                </h1>
+                <p className="mx-auto max-w-sm text-sm text-muted">
+                  Create quizzes, monitor active sessions live, and review class performance with zero clutter.
+                </p>
+              </div>
 
-            <h1 className="fluid-h1 font-display font-extrabold tracking-tight text-fg">
-              Monitor Every Quiz in{' '}
-              <span className="text-primary">Real Time</span>
-            </h1>
+              <EducationIllustration />
 
-            <p className="max-w-xl text-sm text-muted sm:text-base">
-              Launch rooms in seconds, track tab switches and fullscreen exits live, review
-              risk-ranked violation timelines, and export results with one click.
-            </p>
-
-            {/* Interactive 3D Classroom Command Orrery */}
-            <div className="h-64 w-full sm:h-72 lg:h-80">
-              <LazyThreeWrapper fallback={<InstructorSceneFallback />}>
-                <InstructorScene3D isDark={isDark} />
-              </LazyThreeWrapper>
-            </div>
+              <div className="grid grid-cols-3 gap-2 border-t border-hairline pt-4 text-center">
+                <div>
+                  <span className="block font-mono text-sm font-bold text-primary">DOCX</span>
+                  <span className="text-[11px] text-muted">Bulk Import</span>
+                </div>
+                <div className="border-x border-hairline">
+                  <span className="block font-mono text-sm font-bold text-secondary">0–100</span>
+                  <span className="text-[11px] text-muted">Risk Score</span>
+                </div>
+                <div>
+                  <span className="block font-mono text-sm font-bold text-fg">CSV</span>
+                  <span className="text-[11px] text-muted">Instant Export</span>
+                </div>
+              </div>
+            </Card>
           </motion.div>
 
-          {/* Right Login Card */}
+          {/* Right Symmetric Login Card */}
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.06 }}
+            transition={{ duration: 0.22, delay: 0.04 }}
+            className="flex"
           >
-            <Card className="tilt-card">
-              <div className="mb-4 grid h-11 w-11 place-items-center rounded-xl border border-hairline bg-surface-low text-primary">
+            <Card className="flex w-full flex-col justify-center p-7 sm:p-8">
+              <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-xl border border-hairline bg-surface-low text-primary">
                 <KeyRound className="h-5 w-5" />
               </div>
-              <h2 className="font-display text-2xl font-extrabold text-fg">
-                Enter Instructor Password
-              </h2>
-              <p className="mt-1 mb-5 text-sm text-muted">
-                Default PIN is{' '}
-                <code className="rounded border border-hairline bg-surface-low px-1.5 py-0.5 font-mono text-fg">
-                  1234
-                </code>
-                . You can change it anytime inside the dashboard.
-              </p>
+              <div className="text-center">
+                <h2 className="font-display text-2xl font-extrabold text-fg">
+                  Enter Instructor Password
+                </h2>
+                <p className="mt-1.5 mb-6 text-sm text-muted">
+                  Default PIN is{' '}
+                  <code className="rounded border border-hairline bg-surface-low px-1.5 py-0.5 font-mono text-fg">
+                    1234
+                  </code>
+                  . You can change it anytime inside the dashboard.
+                </p>
+              </div>
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-muted">
@@ -492,11 +728,12 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
                     required
-                    className="text-center font-mono text-lg tracking-widest"
+                    disabled={submittingLogin}
+                    className="h-12 text-center font-mono text-lg tracking-widest"
                   />
                 </div>
-                <Button type="submit" size="lg">
-                  Unlock Console
+                <Button type="submit" size="lg" disabled={submittingLogin}>
+                  {submittingLogin ? 'Unlocking...' : 'Unlock Console'}
                 </Button>
               </form>
             </Card>
@@ -545,12 +782,18 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted">
               Your Quizzes
             </h3>
-            <Button variant="ghost" size="icon" onClick={loadQuizzes} title="Refresh">
-              <RefreshCw className="h-3.5 w-3.5" />
+            <Button variant="ghost" size="icon" onClick={() => loadQuizzes()} title="Refresh">
+              <RefreshCw className={cn('h-3.5 w-3.5', loadingQuizzes && 'animate-spin')} />
             </Button>
           </div>
           <div className="space-y-2.5">
-            {quizzes.length === 0 ? (
+            {loadingQuizzes && quizzes.length === 0 ? (
+              <>
+                <SkeletonBlock className="h-20 w-full rounded-xl" />
+                <SkeletonBlock className="h-20 w-full rounded-xl" />
+                <SkeletonBlock className="h-20 w-full rounded-xl" />
+              </>
+            ) : quizzes.length === 0 ? (
               <p className="text-xs text-muted">No quizzes yet. Click &quot;+ New Quiz&quot;.</p>
             ) : (
               quizzes.map((q) => (
@@ -596,7 +839,34 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
 
         {/* Workspace */}
         <div className="space-y-4">
-          {!currentQuiz ? (
+          {loadingQuizData && !currentQuiz ? (
+            <div className="space-y-4">
+              <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
+                <div className="space-y-2">
+                  <SkeletonBlock className="h-5 w-40" />
+                  <SkeletonBlock className="h-6 w-64" />
+                  <SkeletonBlock className="h-3.5 w-48" />
+                </div>
+                <div className="flex gap-2">
+                  <SkeletonBlock className="h-10 w-24 rounded-xl" />
+                  <SkeletonBlock className="h-10 w-24 rounded-xl" />
+                  <SkeletonBlock className="h-10 w-28 rounded-xl" />
+                </div>
+              </Card>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+                <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+                <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+                <Card className="p-4"><SkeletonBlock className="mx-auto h-12 w-20" /></Card>
+              </div>
+              <Card className="space-y-3 p-5">
+                <SkeletonBlock className="h-5 w-52" />
+                <SkeletonBlock className="h-10 w-full" />
+                <SkeletonBlock className="h-10 w-full" />
+                <SkeletonBlock className="h-10 w-full" />
+              </Card>
+            </div>
+          ) : !currentQuiz ? (
             <Card className="py-14 text-center text-sm text-muted">
               Select a quiz on the left or create a new one to manage questions and monitor students
               live.
@@ -664,16 +934,9 @@ export const InstructorConsole: React.FC<Props> = ({ notify, isDark = true }) =>
               {activeTab === 'proctor' && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-3 lg:grid-cols-[auto_1fr]">
-                    {/* Live 3D Integrity Gauge */}
-                    <Card className="tilt-card flex items-center gap-4 p-4">
-                      <LazyThreeWrapper
-                        fallback={<IntegrityGaugeFallback riskScore={monitor?.class_risk_score ?? 0} />}
-                      >
-                        <IntegrityGauge3D
-                          riskScore={monitor?.class_risk_score ?? 0}
-                          violationRate={monitor?.violation_rate ?? 0}
-                        />
-                      </LazyThreeWrapper>
+                    {/* Instant SVG Integrity Gauge (zero WebGL lag) */}
+                    <Card className="flex items-center gap-4 p-4">
+                      <IntegrityRadialGauge riskScore={monitor?.class_risk_score ?? 0} />
                       <div>
                         <span className="block text-[11px] font-bold uppercase tracking-wider text-muted">
                           Class Integrity Risk
