@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   Clock,
   Lock,
+  Mic,
+  MicOff,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -23,6 +25,15 @@ import {
   type CameraProctorHandle,
   type CameraStatus,
 } from '@/lib/cameraProctor';
+import {
+  requestMicrophoneStream,
+  SPEECH_LANG_LABELS,
+  startAudioProctor,
+  stopAudioStream,
+  type AudioProctorHandle,
+  type AudioStatus,
+  type SpeechLang,
+} from '@/lib/audioProctor';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
 import {
   HeroFallback,
@@ -90,6 +101,10 @@ export const StudentPortal: React.FC<Props> = ({
   const [camReady, setCamReady] = useState(false);
   const [camError, setCamError] = useState('');
   const [camCollapsed, setCamCollapsed] = useState(false);
+  const [micStatus, setMicStatus] = useState<AudioStatus>('idle');
+  const [micMessage, setMicMessage] = useState('');
+  const [micReady, setMicReady] = useState(false);
+  const [speechLang, setSpeechLang] = useState<SpeechLang>('en-IN');
 
   const [violationModal, setViolationModal] = useState<{
     open: boolean;
@@ -108,6 +123,8 @@ export const StudentPortal: React.FC<Props> = ({
   const questionOpenedAtRef = useRef<number>(Date.now());
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const cameraHandleRef = useRef<CameraProctorHandle | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const audioHandleRef = useRef<AudioProctorHandle | null>(null);
   const [briefingVideoEl, setBriefingVideoEl] = useState<HTMLVideoElement | null>(null);
   const [examVideoEl, setExamVideoEl] = useState<HTMLVideoElement | null>(null);
   const quizRef = useRef<Quiz | null>(null);
@@ -135,9 +152,16 @@ export const StudentPortal: React.FC<Props> = ({
     cameraHandleRef.current = null;
     stopCameraStream(cameraStreamRef.current);
     cameraStreamRef.current = null;
+    audioHandleRef.current?.stop();
+    audioHandleRef.current = null;
+    stopAudioStream(audioStreamRef.current);
+    audioStreamRef.current = null;
     setCamReady(false);
     setCamStatus('idle');
     setCamMessage('');
+    setMicReady(false);
+    setMicStatus('idle');
+    setMicMessage('');
     try {
       wakeLockRef.current?.release();
       wakeLockRef.current = null;
@@ -157,6 +181,8 @@ export const StudentPortal: React.FC<Props> = ({
     return () => {
       cameraHandleRef.current?.stop();
       stopCameraStream(cameraStreamRef.current);
+      audioHandleRef.current?.stop();
+      stopAudioStream(audioStreamRef.current);
     };
   }, []);
 
@@ -535,9 +561,20 @@ export const StudentPortal: React.FC<Props> = ({
     setCamError('');
     try {
       stopCameraStream(cameraStreamRef.current);
-      const stream = await requestCameraStream();
+      stopAudioStream(audioStreamRef.current);
+      const [stream, aStream] = await Promise.all([
+        requestCameraStream(),
+        requestMicrophoneStream(),
+      ]);
       cameraStreamRef.current = stream;
       setCamReady(true);
+      if (aStream) {
+        audioStreamRef.current = aStream;
+        setMicReady(true);
+      } else {
+        setMicReady(false);
+        setMicStatus('unavailable');
+      }
       if (briefingVideoEl) {
         briefingVideoEl.srcObject = stream;
         await briefingVideoEl.play().catch(() => {});
@@ -595,6 +632,24 @@ export const StudentPortal: React.FC<Props> = ({
       cameraHandleRef.current = null;
     };
   }, [screen, quiz?.camera_proctoring, examVideoEl, reportViolation]);
+
+  useEffect(() => {
+    if (screen !== 'exam' || !quiz?.camera_proctoring || !audioStreamRef.current) return;
+    const handle = startAudioProctor(audioStreamRef.current, speechLang, {
+      onStatus: (status, msg) => {
+        setMicStatus(status);
+        setMicMessage(msg);
+      },
+      onViolation: (payload) => {
+        reportViolation(payload.eventType, payload.details, payload.severity);
+      },
+    });
+    audioHandleRef.current = handle;
+    return () => {
+      handle.stop();
+      audioHandleRef.current = null;
+    };
+  }, [screen, quiz?.camera_proctoring, speechLang, reportViolation]);
 
   const beginExamSession = async () => {
     if (quiz?.camera_proctoring && !camReady) {
@@ -895,9 +950,10 @@ export const StudentPortal: React.FC<Props> = ({
                   )}
                   {Boolean(quiz.camera_proctoring) && (
                     <li>
-                      <strong>AI Camera Proctoring:</strong> Checks for missing face, multiple
-                      people, looking away, or a phone/book in frame. Processing runs locally on
-                      your device; only flagged moments send a snapshot.
+                      <strong>AI Camera, Eye &amp; Voice Proctoring:</strong> Checks for missing
+                      face, multiple people, head turn, eye gaze off-screen, phone/book in frame,
+                      and talking (Marathi / Hindi / English). Runs locally on your device; only
+                      flagged moments send a snapshot.
                     </li>
                   )}
                 </ul>
@@ -908,13 +964,24 @@ export const StudentPortal: React.FC<Props> = ({
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-bold text-fg">
                       <Video className="h-4 w-4 text-primary" />
-                      Camera Verification Required
+                      Camera &amp; Voice Verification
                     </div>
-                    {camReady ? (
-                      <Badge variant="live">Camera Ready</Badge>
-                    ) : (
-                      <Badge variant="draft">Permission Needed</Badge>
-                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {camReady ? (
+                        <Badge variant="live">Camera Ready</Badge>
+                      ) : (
+                        <Badge variant="draft">Cam Needed</Badge>
+                      )}
+                      {micReady ? (
+                        <Badge variant="live">
+                          <Mic className="h-3 w-3" /> Mic Ready
+                        </Badge>
+                      ) : camReady ? (
+                        <Badge variant="ended">
+                          <MicOff className="h-3 w-3" /> No Mic
+                        </Badge>
+                      ) : null}
+                    </div>
                   </div>
                   <div className="relative mx-auto mb-3 aspect-video max-w-[260px] overflow-hidden rounded-xl border border-hairline bg-surface-card">
                     <video
@@ -930,6 +997,24 @@ export const StudentPortal: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
+                  <div className="mb-3 flex flex-wrap items-center justify-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-muted mr-1">Voice transcript:</span>
+                    {(['en-IN', 'hi-IN', 'mr-IN'] as SpeechLang[]).map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => setSpeechLang(code)}
+                        className={cn(
+                          'rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors',
+                          speechLang === code
+                            ? 'border-primary bg-primary text-primary-fg'
+                            : 'border-hairline bg-surface-card text-muted hover:text-fg'
+                        )}
+                      >
+                        {SPEECH_LANG_LABELS[code]}
+                      </button>
+                    ))}
+                  </div>
                   {camError && (
                     <p className="mb-3 text-center text-xs font-semibold text-error">{camError}</p>
                   )}
@@ -940,7 +1025,7 @@ export const StudentPortal: React.FC<Props> = ({
                     onClick={enableCameraPreview}
                   >
                     <Camera className="h-4 w-4" />
-                    {camReady ? 'Recheck Camera' : 'Enable Camera & Preview'}
+                    {camReady ? 'Recheck Camera & Mic' : 'Enable Camera, Mic & Preview'}
                   </Button>
                 </div>
               )}
@@ -1204,6 +1289,28 @@ export const StudentPortal: React.FC<Props> = ({
                     camCollapsed && 'hidden'
                   )}
                 />
+                {!camCollapsed && (
+                  <div className="flex items-center justify-between border-t border-hairline bg-surface-low px-2.5 py-1 text-[10px] font-mono text-muted">
+                    <span className="flex items-center gap-1 truncate">
+                      {micStatus === 'ok' || micStatus === 'speaking' || micStatus === 'alert' ? (
+                        <Mic
+                          className={cn(
+                            'h-3 w-3 shrink-0',
+                            micStatus === 'alert'
+                              ? 'text-error'
+                              : micStatus === 'speaking'
+                              ? 'text-warning'
+                              : 'text-success'
+                          )}
+                        />
+                      ) : (
+                        <MicOff className="h-3 w-3 shrink-0 text-muted" />
+                      )}
+                      <span className="truncate">{micMessage || (micReady ? 'Mic OK' : 'Mic Off')}</span>
+                    </span>
+                    <span className="ml-1 shrink-0 uppercase">{speechLang.split('-')[0]}</span>
+                  </div>
+                )}
               </div>
             )}
           </motion.div>

@@ -51,10 +51,13 @@ RISK_WEIGHTS: dict[str, int] = {
     "SCREENSHOT_GESTURE": 30,
     "MULTIPLE_FACES": 25,
     "CAMERA_STOPPED": 25,
+    "VOICE_DETECTED": 20,
+    "MIC_STOPPED": 20,
     "FULLSCREEN_EXIT": 20,
     "SPLIT_SCREEN_RESIZE": 20,
     "FACE_MISSING": 20,
     "GAZE_AWAY": 15,
+    "EYE_GAZE_AWAY": 15,
     "WINDOW_FOCUS_LOST": 15,
     "BLOCKED_SHORTCUT": 15,
     "CLIPBOARD_BLOCKED": 10,
@@ -523,7 +526,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
-        self.send_header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+        self.send_header("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
 
     def send_cors_headers(self) -> None:
         origin = self.headers.get("Origin")

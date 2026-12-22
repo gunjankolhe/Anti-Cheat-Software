@@ -14,6 +14,7 @@ export type CameraViolationEvent =
   | 'MULTIPLE_FACES'
   | 'FACE_MISSING'
   | 'GAZE_AWAY'
+  | 'EYE_GAZE_AWAY'
   | 'CAMERA_STOPPED';
 
 export interface CameraViolationPayload {
@@ -33,6 +34,7 @@ const COOLDOWN_MS = 12000;
 const FACE_MISSING_MS = 4000;
 const MULTI_FACE_MS = 2400;
 const GAZE_AWAY_MS = 3500;
+const EYE_GAZE_AWAY_MS = 3200;
 const PHONE_DETECT_MS = 1000;
 const WASM_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
 const FACE_MODEL =
@@ -115,6 +117,51 @@ function isHeadTurnedAway(landmarks: Landmark[]): { away: boolean; reason: strin
   return { away: false, reason: '' };
 }
 
+/**
+ * Coarse iris-based eye-gaze estimation using MediaPipe FaceLandmarker iris centers
+ * (indices 468 = left iris center, 473 = right iris center) relative to eye corners/lids.
+ * Works even when the student keeps their head still and moves only their eyes.
+ */
+function isEyeGazeAway(landmarks: Landmark[]): { away: boolean; reason: string } {
+  if (!landmarks || landmarks.length < 474) return { away: false, reason: '' };
+
+  const lIris = landmarks[468];
+  const lOuter = landmarks[33];
+  const lInner = landmarks[133];
+  const lTop = landmarks[159];
+  const lBottom = landmarks[145];
+
+  const rIris = landmarks[473];
+  const rInner = landmarks[362];
+  const rOuter = landmarks[263];
+  const rTop = landmarks[386];
+  const rBottom = landmarks[374];
+
+  if (!lIris || !lOuter || !lInner || !rIris || !rInner || !rOuter || !lTop || !lBottom || !rTop || !rBottom) {
+    return { away: false, reason: '' };
+  }
+
+  const lWidth = Math.max(0.01, Math.abs(lInner.x - lOuter.x));
+  const rWidth = Math.max(0.01, Math.abs(rOuter.x - rInner.x));
+  const lHoriz = (lIris.x - Math.min(lOuter.x, lInner.x)) / lWidth;
+  const rHoriz = (rIris.x - Math.min(rInner.x, rOuter.x)) / rWidth;
+  const avgHoriz = (lHoriz + rHoriz) / 2;
+
+  const lHeight = Math.max(0.005, Math.abs(lBottom.y - lTop.y));
+  const rHeight = Math.max(0.005, Math.abs(rBottom.y - rTop.y));
+  const lVert = (lIris.y - Math.min(lTop.y, lBottom.y)) / lHeight;
+  const rVert = (rIris.y - Math.min(rTop.y, rBottom.y)) / rHeight;
+  const avgVert = (lVert + rVert) / 2;
+
+  if (avgHoriz < 0.28 || avgHoriz > 0.72) {
+    return { away: true, reason: 'Eyes repeatedly looking off-screen horizontally' };
+  }
+  if (avgVert > 0.78) {
+    return { away: true, reason: 'Eyes looking down away from screen' };
+  }
+  return { away: false, reason: '' };
+}
+
 export interface CameraProctorHandle {
   stop: () => void;
 }
@@ -138,6 +185,7 @@ export async function startCameraProctor(
     MULTIPLE_FACES: null,
     FACE_MISSING: null,
     GAZE_AWAY: null,
+    EYE_GAZE_AWAY: null,
     CAMERA_STOPPED: null,
   };
   const lastFired: Record<CameraViolationEvent, number> = {
@@ -145,6 +193,7 @@ export async function startCameraProctor(
     MULTIPLE_FACES: 0,
     FACE_MISSING: 0,
     GAZE_AWAY: 0,
+    EYE_GAZE_AWAY: 0,
     CAMERA_STOPPED: 0,
   };
 
@@ -299,13 +348,22 @@ export async function startCameraProctor(
           timers.FACE_MISSING = null;
           timers.MULTIPLE_FACES = null;
           const pose = isHeadTurnedAway(faces[0]);
+          const eye = isEyeGazeAway(faces[0]);
           if (pose.away) {
             warningMsg = 'Look at screen';
+            timers.EYE_GAZE_AWAY = null;
             if (updateSustained('GAZE_AWAY', true, GAZE_AWAY_MS, 'medium', pose.reason, now)) {
+              firedAlert = true;
+            }
+          } else if (eye.away) {
+            warningMsg = 'Eyes off screen';
+            timers.GAZE_AWAY = null;
+            if (updateSustained('EYE_GAZE_AWAY', true, EYE_GAZE_AWAY_MS, 'medium', eye.reason, now)) {
               firedAlert = true;
             }
           } else {
             timers.GAZE_AWAY = null;
+            timers.EYE_GAZE_AWAY = null;
           }
         }
       }
