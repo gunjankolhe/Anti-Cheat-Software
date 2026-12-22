@@ -108,8 +108,8 @@ export const StudentPortal: React.FC<Props> = ({
   const questionOpenedAtRef = useRef<number>(Date.now());
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const cameraHandleRef = useRef<CameraProctorHandle | null>(null);
-  const briefingVideoRef = useRef<HTMLVideoElement | null>(null);
-  const examVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [briefingVideoEl, setBriefingVideoEl] = useState<HTMLVideoElement | null>(null);
+  const [examVideoEl, setExamVideoEl] = useState<HTMLVideoElement | null>(null);
   const quizRef = useRef<Quiz | null>(null);
 
   sessionTokenRef.current = sessionToken;
@@ -538,9 +538,9 @@ export const StudentPortal: React.FC<Props> = ({
       const stream = await requestCameraStream();
       cameraStreamRef.current = stream;
       setCamReady(true);
-      if (briefingVideoRef.current) {
-        briefingVideoRef.current.srcObject = stream;
-        await briefingVideoRef.current.play().catch(() => {});
+      if (briefingVideoEl) {
+        briefingVideoEl.srcObject = stream;
+        await briefingVideoEl.play().catch(() => {});
       }
     } catch (err) {
       setCamReady(false);
@@ -553,14 +553,25 @@ export const StudentPortal: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    if (screen !== 'exam' || !quiz?.camera_proctoring || !cameraStreamRef.current) return;
-    const videoEl = examVideoRef.current;
-    if (!videoEl) return;
-    videoEl.srcObject = cameraStreamRef.current;
-    videoEl.play().catch(() => {});
+    if (screen !== 'briefing' || !camReady || !briefingVideoEl || !cameraStreamRef.current) return;
+    briefingVideoEl.srcObject = cameraStreamRef.current;
+    briefingVideoEl.play().catch(() => {});
+  }, [screen, camReady, briefingVideoEl]);
+
+  useEffect(() => {
+    if (screen !== 'exam' || !quiz?.camera_proctoring || !examVideoEl) return;
+    const stream = cameraStreamRef.current;
+    if (!stream) {
+      setCamStatus('alert');
+      setCamMessage('Camera unavailable');
+      return;
+    }
+
+    examVideoEl.srcObject = stream;
+    examVideoEl.play().catch(() => {});
 
     let cancelled = false;
-    startCameraProctor(videoEl, cameraStreamRef.current, {
+    startCameraProctor(examVideoEl, stream, {
       onStatus: (status, msg) => {
         if (cancelled) return;
         setCamStatus(status);
@@ -583,7 +594,7 @@ export const StudentPortal: React.FC<Props> = ({
       cameraHandleRef.current?.stop();
       cameraHandleRef.current = null;
     };
-  }, [screen, quiz?.camera_proctoring, reportViolation]);
+  }, [screen, quiz?.camera_proctoring, examVideoEl, reportViolation]);
 
   const beginExamSession = async () => {
     if (quiz?.camera_proctoring && !camReady) {
@@ -907,7 +918,8 @@ export const StudentPortal: React.FC<Props> = ({
                   </div>
                   <div className="relative mx-auto mb-3 aspect-video max-w-[260px] overflow-hidden rounded-xl border border-hairline bg-surface-card">
                     <video
-                      ref={briefingVideoRef}
+                      ref={setBriefingVideoEl}
+                      autoPlay
                       muted
                       playsInline
                       className={cn('h-full w-full -scale-x-100 object-cover', !camReady && 'hidden')}
@@ -1183,7 +1195,8 @@ export const StudentPortal: React.FC<Props> = ({
                   <span className="ml-1 opacity-70">{camCollapsed ? '+' : '–'}</span>
                 </button>
                 <video
-                  ref={examVideoRef}
+                  ref={setExamVideoEl}
+                  autoPlay
                   muted
                   playsInline
                   className={cn(
