@@ -46,14 +46,21 @@ _RATE_LOCK = threading.Lock()
 # Documented Integrity Risk Score weights (0-100 scale)
 RISK_WEIGHTS: dict[str, int] = {
     "MULTI_DEVICE_LOGIN": 45,
+    "PHONE_DETECTED": 35,
     "TAB_OR_APP_SWITCH": 30,
     "SCREENSHOT_GESTURE": 30,
+    "MULTIPLE_FACES": 25,
+    "CAMERA_STOPPED": 25,
     "FULLSCREEN_EXIT": 20,
     "SPLIT_SCREEN_RESIZE": 20,
+    "FACE_MISSING": 20,
+    "GAZE_AWAY": 15,
     "WINDOW_FOCUS_LOST": 15,
     "BLOCKED_SHORTCUT": 15,
     "CLIPBOARD_BLOCKED": 10,
 }
+
+MAX_SNAPSHOT_LEN = 90_000
 
 
 def compute_risk_score(violations: list[dict], status: str) -> tuple[int, str]:
@@ -516,7 +523,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 
     def send_cors_headers(self) -> None:
         origin = self.headers.get("Origin")
@@ -1288,6 +1295,12 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             event_type = (body.get("event_type") or "UNKNOWN").strip()
             severity = (body.get("severity") or "high").strip()
             details = (body.get("details") or "").strip()
+            snapshot_data = (body.get("snapshot_data") or "").strip()
+            if snapshot_data and (
+                not snapshot_data.startswith("data:image/jpeg;base64,")
+                or len(snapshot_data) > MAX_SNAPSHOT_LEN
+            ):
+                snapshot_data = ""
 
             if not token:
                 self.send_json({"error": "Missing token"}, status=401)
@@ -1307,10 +1320,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 new_count = int(attempt["violation_count"]) + 1
                 cur.execute(
                     """
-                    INSERT INTO violations (attempt_id, quiz_id, student_name, student_id, event_type, severity, details, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO violations (attempt_id, quiz_id, student_name, student_id, event_type, severity, details, snapshot_data, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (attempt["id"], quiz["id"], attempt["student_name"], attempt["student_id"], event_type, severity, details, utc_now_iso()),
+                    (attempt["id"], quiz["id"], attempt["student_name"], attempt["student_id"], event_type, severity, details, snapshot_data, utc_now_iso()),
                 )
 
                 locked = new_count >= int(quiz["max_violations"])
@@ -1362,6 +1375,12 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             max_violations = max(1, int(body.get("max_violations", 3)))
             shuffle_q = 1 if body.get("shuffle_questions", True) else 0
             shuffle_o = 1 if body.get("shuffle_options", True) else 0
+            try:
+                per_q_sec = max(0, min(600, int(body.get("per_question_seconds", 0) or 0)))
+            except (TypeError, ValueError):
+                per_q_sec = 0
+            disable_back = 1 if body.get("disable_backtracking", False) else 0
+            cam_proctor = 1 if body.get("camera_proctoring", False) else 0
 
             with db.DB_LOCK:
                 cur = db.get_cursor()
@@ -1371,10 +1390,17 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 quiz_id = db.insert_returning_id(
                     cur,
                     """
-                    INSERT INTO quizzes (title, description, join_code, time_limit_minutes, max_violations, shuffle_questions, shuffle_options, status, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+                    INSERT INTO quizzes (
+                        title, description, join_code, time_limit_minutes, max_violations,
+                        shuffle_questions, shuffle_options, per_question_seconds,
+                        disable_backtracking, camera_proctoring, status, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
                     """,
-                    (title, description, join_code, time_limit, max_violations, shuffle_q, shuffle_o, utc_now_iso()),
+                    (
+                        title, description, join_code, time_limit, max_violations,
+                        shuffle_q, shuffle_o, per_q_sec, disable_back, cam_proctor, utc_now_iso(),
+                    ),
                 )
                 db.commit()
                 quiz = cur.execute("SELECT * FROM quizzes WHERE id = ?", (quiz_id,)).fetchone()
@@ -1688,6 +1714,9 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 "join_code": quiz["join_code"],
                 "time_limit_minutes": quiz["time_limit_minutes"],
                 "max_violations": quiz["max_violations"],
+                "per_question_seconds": int(quiz.get("per_question_seconds") or 0),
+                "disable_backtracking": int(quiz.get("disable_backtracking") or 0),
+                "camera_proctoring": int(quiz.get("camera_proctoring") or 0),
                 "status": quiz["status"],
             },
             "questions": questions_out,

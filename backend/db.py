@@ -221,9 +221,12 @@ def init_db(seed_fn=None) -> None:
             # Fast lock-free check: if schema & latest columns already exist, skip DDL completely
             t_ok = cur.execute("SELECT to_regclass('public.settings') AS t").fetchone()
             c_ok = cur.execute(
-                "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'answers' AND column_name = 'response_seconds'"
+                "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'quizzes' AND column_name = 'camera_proctoring'"
             ).fetchone()
-            if t_ok and t_ok.get("t") and c_ok:
+            v_ok = cur.execute(
+                "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'violations' AND column_name = 'snapshot_data'"
+            ).fetchone()
+            if t_ok and t_ok.get("t") and c_ok and v_ok:
                 commit()
                 _DB_INITIALIZED = True
                 return
@@ -239,6 +242,9 @@ def init_db(seed_fn=None) -> None:
                     max_violations INTEGER NOT NULL DEFAULT 3,
                     shuffle_questions INTEGER NOT NULL DEFAULT 1,
                     shuffle_options INTEGER NOT NULL DEFAULT 1,
+                    per_question_seconds INTEGER NOT NULL DEFAULT 0,
+                    disable_backtracking INTEGER NOT NULL DEFAULT 0,
+                    camera_proctoring INTEGER NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'draft',
                     created_at TEXT NOT NULL
                 );
@@ -298,6 +304,7 @@ def init_db(seed_fn=None) -> None:
                     event_type TEXT NOT NULL,
                     severity TEXT NOT NULL DEFAULT 'high',
                     details TEXT DEFAULT '',
+                    snapshot_data TEXT DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -311,6 +318,18 @@ def init_db(seed_fn=None) -> None:
             cur.execute(
                 "ALTER TABLE answers ADD COLUMN IF NOT EXISTS response_seconds INTEGER NOT NULL DEFAULT 0"
             )
+            cur.execute(
+                "ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS per_question_seconds INTEGER NOT NULL DEFAULT 0"
+            )
+            cur.execute(
+                "ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS disable_backtracking INTEGER NOT NULL DEFAULT 0"
+            )
+            cur.execute(
+                "ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS camera_proctoring INTEGER NOT NULL DEFAULT 0"
+            )
+            cur.execute(
+                "ALTER TABLE violations ADD COLUMN IF NOT EXISTS snapshot_data TEXT DEFAULT ''"
+            )
         else:
             cur.executescript(
                 """
@@ -323,6 +342,9 @@ def init_db(seed_fn=None) -> None:
                     max_violations INTEGER NOT NULL DEFAULT 3,
                     shuffle_questions INTEGER NOT NULL DEFAULT 1,
                     shuffle_options INTEGER NOT NULL DEFAULT 1,
+                    per_question_seconds INTEGER NOT NULL DEFAULT 0,
+                    disable_backtracking INTEGER NOT NULL DEFAULT 0,
+                    camera_proctoring INTEGER NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'draft',
                     created_at TEXT NOT NULL
                 );
@@ -386,6 +408,7 @@ def init_db(seed_fn=None) -> None:
                     event_type TEXT NOT NULL,
                     severity TEXT NOT NULL DEFAULT 'high',
                     details TEXT DEFAULT '',
+                    snapshot_data TEXT DEFAULT '',
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (attempt_id) REFERENCES attempts(id) ON DELETE CASCADE,
                     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
@@ -414,6 +437,22 @@ def init_db(seed_fn=None) -> None:
             }
             if "response_seconds" not in ans_cols:
                 cur.execute("ALTER TABLE answers ADD COLUMN response_seconds INTEGER NOT NULL DEFAULT 0")
+
+            quiz_cols = {
+                row["name"] for row in cur.execute("PRAGMA table_info(quizzes)").fetchall()
+            }
+            if "per_question_seconds" not in quiz_cols:
+                cur.execute("ALTER TABLE quizzes ADD COLUMN per_question_seconds INTEGER NOT NULL DEFAULT 0")
+            if "disable_backtracking" not in quiz_cols:
+                cur.execute("ALTER TABLE quizzes ADD COLUMN disable_backtracking INTEGER NOT NULL DEFAULT 0")
+            if "camera_proctoring" not in quiz_cols:
+                cur.execute("ALTER TABLE quizzes ADD COLUMN camera_proctoring INTEGER NOT NULL DEFAULT 0")
+
+            viol_cols = {
+                row["name"] for row in cur.execute("PRAGMA table_info(violations)").fetchall()
+            }
+            if "snapshot_data" not in viol_cols:
+                cur.execute("ALTER TABLE violations ADD COLUMN snapshot_data TEXT DEFAULT ''")
 
         # Create indexes on session, quiz, and join-code columns (both SQLite & PostgreSQL)
         for idx_sql in (

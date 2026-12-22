@@ -229,6 +229,12 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const [newStrikes, setNewStrikes] = useState(3);
   const [newShuffleQ, setNewShuffleQ] = useState(true);
   const [newShuffleO, setNewShuffleO] = useState(true);
+  const [newPerQSec, setNewPerQSec] = useState(0);
+  const [newDisableBack, setNewDisableBack] = useState(false);
+  const [newCamProctor, setNewCamProctor] = useState(false);
+  const [snapshotPreview, setSnapshotPreview] = useState<{ src: string; caption: string } | null>(
+    null
+  );
 
   // Add Question form
   const [qPrompt, setQPrompt] = useState('');
@@ -473,6 +479,9 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
         max_violations: newStrikes,
         shuffle_questions: newShuffleQ,
         shuffle_options: newShuffleO,
+        per_question_seconds: newPerQSec,
+        disable_backtracking: newDisableBack,
+        camera_proctoring: newCamProctor,
       }),
     });
     if (res.ok) {
@@ -480,6 +489,9 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       setCreateOpen(false);
       setNewTitle('');
       setNewDesc('');
+      setNewPerQSec(0);
+      setNewDisableBack(false);
+      setNewCamProctor(false);
       notify('Quiz created!', 'success');
       await loadQuizzes();
       setSelectedQuizId(created.id);
@@ -920,9 +932,18 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
             <>
               <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
                 <div>
-                  <div className="mb-1.5 flex items-center gap-2">
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2">
                     <Badge variant={currentQuiz.status}>{currentQuiz.status}</Badge>
                     <Badge variant="info">CODE: {currentQuiz.join_code}</Badge>
+                    {Boolean(currentQuiz.camera_proctoring) && (
+                      <Badge variant="cyan">AI CAM ON</Badge>
+                    )}
+                    {Number(currentQuiz.per_question_seconds || 0) > 0 && (
+                      <Badge variant="draft">{currentQuiz.per_question_seconds}s / Q</Badge>
+                    )}
+                    {Boolean(currentQuiz.disable_backtracking) && (
+                      <Badge variant="ended">Forward-Only</Badge>
+                    )}
                   </div>
                   <h2 className="font-display text-xl font-extrabold text-fg">{currentQuiz.title}</h2>
                   <p className="text-xs text-muted">
@@ -1216,6 +1237,27 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                               <div>
                                 <strong>{v.event_type}</strong> — {v.details}
                               </div>
+                              {v.snapshot_data && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSnapshotPreview({
+                                      src: v.snapshot_data!,
+                                      caption: `${v.student_name} • ${v.event_type} (${new Date(
+                                        v.created_at
+                                      ).toLocaleTimeString()})`,
+                                    })
+                                  }
+                                  className="mt-2 inline-flex items-center gap-2 rounded-lg border border-error/40 bg-surface-card p-1 text-[10px] font-mono font-bold text-fg hover:opacity-90"
+                                >
+                                  <img
+                                    src={v.snapshot_data}
+                                    alt="Flagged snapshot"
+                                    className="h-9 w-12 rounded object-cover"
+                                  />
+                                  View Snapshot
+                                </button>
+                              )}
                             </div>
                           ))
                         )}
@@ -1564,6 +1606,41 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
               />
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted">
+                Per-Question Timer (sec)
+              </label>
+              <Input
+                type="number"
+                min={0}
+                max={600}
+                value={newPerQSec}
+                onChange={(e) => setNewPerQSec(Number(e.target.value))}
+              />
+              <span className="mt-0.5 block text-[10px] text-muted">0 = no per-question limit</span>
+            </div>
+            <div className="flex flex-col justify-center gap-2 text-xs text-fg pt-2">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={newDisableBack}
+                  onChange={(e) => setNewDisableBack(e.target.checked)}
+                  className="accent-primary"
+                />
+                Forward-Only (no back)
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={newCamProctor}
+                  onChange={(e) => setNewCamProctor(e.target.checked)}
+                  className="accent-primary"
+                />
+                AI Camera Proctoring
+              </label>
+            </div>
+          </div>
           <div className="flex gap-4 text-xs text-fg">
             <label className="flex items-center gap-2">
               <input
@@ -1691,10 +1768,50 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                       </span>
                     </div>
                     <p>{v.details}</p>
+                    {v.snapshot_data && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSnapshotPreview({
+                            src: v.snapshot_data!,
+                            caption: `${timelineAttempt.student_name} • ${v.event_type} (${new Date(
+                              v.created_at
+                            ).toLocaleTimeString()})`,
+                          })
+                        }
+                        className="mt-2 inline-flex items-center gap-2 rounded-lg border border-error/40 bg-surface-card p-1 text-[10px] font-mono font-bold text-fg hover:opacity-90"
+                      >
+                        <img
+                          src={v.snapshot_data}
+                          alt="Flagged snapshot"
+                          className="h-10 w-14 rounded object-cover"
+                        />
+                        View Flagged Snapshot
+                      </button>
+                    )}
                   </div>
                 ))
               )}
             </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* FLAGGED SNAPSHOT PREVIEW MODAL */}
+      <Modal
+        open={!!snapshotPreview}
+        onClose={() => setSnapshotPreview(null)}
+        title="Flagged Proctoring Snapshot"
+        maxWidth="max-w-md"
+      >
+        {snapshotPreview && (
+          <div className="space-y-3">
+            <img
+              src={snapshotPreview.src}
+              alt="Flagged proctoring frame"
+              className="w-full rounded-xl border border-hairline object-cover"
+            />
+            <p className="text-center font-mono text-xs text-muted">{snapshotPreview.caption}</p>
           </div>
         )}
       </Modal>

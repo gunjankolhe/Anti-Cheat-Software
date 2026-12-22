@@ -10,6 +10,9 @@ export interface Quiz {
   max_violations: number;
   shuffle_questions: number;
   shuffle_options: number;
+  per_question_seconds?: number;
+  disable_backtracking?: number;
+  camera_proctoring?: number;
   status: QuizStatus;
   created_at: string;
   question_count?: number;
@@ -37,6 +40,7 @@ export interface ViolationLog {
   event_type: string;
   severity: string;
   details: string;
+  snapshot_data?: string;
   weight?: number;
   created_at: string;
 }

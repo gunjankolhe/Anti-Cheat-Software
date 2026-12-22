@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  CameraOff,
   CheckCircle2,
   Clock,
   Lock,
@@ -12,8 +13,16 @@ import {
   ShieldCheck,
   Trash2,
   User,
+  Video,
   XCircle,
 } from 'lucide-react';
+import {
+  requestCameraStream,
+  startCameraProctor,
+  stopCameraStream,
+  type CameraProctorHandle,
+  type CameraStatus,
+} from '@/lib/cameraProctor';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
 import {
   HeroFallback,
@@ -75,6 +84,12 @@ export const StudentPortal: React.FC<Props> = ({
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [questionRemaining, setQuestionRemaining] = useState(0);
+  const [camStatus, setCamStatus] = useState<CameraStatus>('idle');
+  const [camMessage, setCamMessage] = useState('');
+  const [camReady, setCamReady] = useState(false);
+  const [camError, setCamError] = useState('');
+  const [camCollapsed, setCamCollapsed] = useState(false);
 
   const [violationModal, setViolationModal] = useState<{
     open: boolean;
@@ -91,13 +106,23 @@ export const StudentPortal: React.FC<Props> = ({
   const currentIndexRef = useRef(0);
   const questionsRef = useRef<Question[]>([]);
   const questionOpenedAtRef = useRef<number>(Date.now());
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const cameraHandleRef = useRef<CameraProctorHandle | null>(null);
+  const briefingVideoRef = useRef<HTMLVideoElement | null>(null);
+  const examVideoRef = useRef<HTMLVideoElement | null>(null);
+  const quizRef = useRef<Quiz | null>(null);
 
   sessionTokenRef.current = sessionToken;
   currentIndexRef.current = currentIndex;
   questionsRef.current = questions;
+  quizRef.current = quiz;
 
   useEffect(() => {
     questionOpenedAtRef.current = Date.now();
+    const pq = Number(quizRef.current?.per_question_seconds || 0);
+    if (screen === 'exam' && pq > 0) {
+      setQuestionRemaining(pq);
+    }
   }, [currentIndex, screen]);
 
   useEffect(() => {
@@ -106,6 +131,13 @@ export const StudentPortal: React.FC<Props> = ({
 
   const stopProctoring = useCallback(() => {
     guardActiveRef.current = false;
+    cameraHandleRef.current?.stop();
+    cameraHandleRef.current = null;
+    stopCameraStream(cameraStreamRef.current);
+    cameraStreamRef.current = null;
+    setCamReady(false);
+    setCamStatus('idle');
+    setCamMessage('');
     try {
       wakeLockRef.current?.release();
       wakeLockRef.current = null;
@@ -119,6 +151,13 @@ export const StudentPortal: React.FC<Props> = ({
     } catch {
       // ignore
     }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cameraHandleRef.current?.stop();
+      stopCameraStream(cameraStreamRef.current);
+    };
   }, []);
 
   const loadPayload = useCallback(
@@ -212,6 +251,27 @@ export const StudentPortal: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, [screen, submitExam]);
 
+  // Optional per-question countdown timer (auto-advance or auto-submit)
+  useEffect(() => {
+    const pq = Number(quiz?.per_question_seconds || 0);
+    if (screen !== 'exam' || pq <= 0) return;
+    const id = window.setInterval(() => {
+      setQuestionRemaining((prev) => {
+        if (prev <= 1) {
+          if (currentIndexRef.current < questionsRef.current.length - 1) {
+            setCurrentIndex((i) => Math.min(questionsRef.current.length - 1, i + 1));
+            return pq;
+          }
+          window.clearInterval(id);
+          submitExam(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [screen, quiz?.per_question_seconds, submitExam]);
+
   // 5s Heartbeat when in exam
   useEffect(() => {
     if (screen !== 'exam') return;
@@ -237,7 +297,7 @@ export const StudentPortal: React.FC<Props> = ({
   }, [screen, refreshAttemptAndShowResults]);
 
   const reportViolation = useCallback(
-    async (eventType: string, details: string, severity = 'high') => {
+    async (eventType: string, details: string, severity = 'high', snapshotData = '') => {
       const tok = sessionTokenRef.current;
       if (!guardActiveRef.current || !tok) return;
       const now = Date.now();
@@ -254,7 +314,12 @@ export const StudentPortal: React.FC<Props> = ({
         const res = await fetch('/api/student/violation', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Session-Token': tok },
-          body: JSON.stringify({ event_type: eventType, details, severity }),
+          body: JSON.stringify({
+            event_type: eventType,
+            details,
+            severity,
+            snapshot_data: snapshotData,
+          }),
         });
         const data = await res.json();
         setAttempt((prev) => (prev ? { ...prev, violation_count: data.violation_count } : prev));
@@ -374,7 +439,7 @@ export const StudentPortal: React.FC<Props> = ({
       const q = questionsRef.current[currentIndexRef.current];
       if (!q) return;
 
-      if (e.key === 'ArrowLeft' && currentIndexRef.current > 0) {
+      if (e.key === 'ArrowLeft' && currentIndexRef.current > 0 && !quizRef.current?.disable_backtracking) {
         setCurrentIndex((i) => Math.max(0, i - 1));
       } else if (e.key === 'ArrowRight' && currentIndexRef.current < questionsRef.current.length - 1) {
         setCurrentIndex((i) => Math.min(questionsRef.current.length - 1, i + 1));
@@ -466,7 +531,65 @@ export const StudentPortal: React.FC<Props> = ({
     }
   };
 
+  const enableCameraPreview = async () => {
+    setCamError('');
+    try {
+      stopCameraStream(cameraStreamRef.current);
+      const stream = await requestCameraStream();
+      cameraStreamRef.current = stream;
+      setCamReady(true);
+      if (briefingVideoRef.current) {
+        briefingVideoRef.current.srcObject = stream;
+        await briefingVideoRef.current.play().catch(() => {});
+      }
+    } catch (err) {
+      setCamReady(false);
+      setCamError(
+        err instanceof Error
+          ? err.message
+          : 'Camera permission denied. Allow camera access in your browser settings to start this exam.'
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (screen !== 'exam' || !quiz?.camera_proctoring || !cameraStreamRef.current) return;
+    const videoEl = examVideoRef.current;
+    if (!videoEl) return;
+    videoEl.srcObject = cameraStreamRef.current;
+    videoEl.play().catch(() => {});
+
+    let cancelled = false;
+    startCameraProctor(videoEl, cameraStreamRef.current, {
+      onStatus: (status, msg) => {
+        if (cancelled) return;
+        setCamStatus(status);
+        setCamMessage(msg);
+      },
+      onViolation: (payload) => {
+        if (cancelled) return;
+        reportViolation(payload.eventType, payload.details, payload.severity, payload.snapshotData);
+      },
+    }).then((handle) => {
+      if (cancelled) {
+        handle.stop();
+      } else {
+        cameraHandleRef.current = handle;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      cameraHandleRef.current?.stop();
+      cameraHandleRef.current = null;
+    };
+  }, [screen, quiz?.camera_proctoring, reportViolation]);
+
   const beginExamSession = async () => {
+    if (quiz?.camera_proctoring && !camReady) {
+      setCamError('Please enable your camera before starting this proctored exam.');
+      return;
+    }
     setScreen('exam');
     try {
       const el = document.documentElement;
@@ -748,10 +871,73 @@ export const StudentPortal: React.FC<Props> = ({
                     <strong>Single Device Lock:</strong> Joining from another device flags your
                     attempt.
                   </li>
+                  {Number(quiz.per_question_seconds || 0) > 0 && (
+                    <li>
+                      <strong>Per-Question Timer:</strong> You have{' '}
+                      {quiz.per_question_seconds}s per question (auto-advances when time runs out).
+                    </li>
+                  )}
+                  {Boolean(quiz.disable_backtracking) && (
+                    <li>
+                      <strong>Forward-Only Mode:</strong> You cannot go back to previous questions.
+                    </li>
+                  )}
+                  {Boolean(quiz.camera_proctoring) && (
+                    <li>
+                      <strong>AI Camera Proctoring:</strong> Checks for missing face, multiple
+                      people, looking away, or a phone/book in frame. Processing runs locally on
+                      your device; only flagged moments send a snapshot.
+                    </li>
+                  )}
                 </ul>
               </div>
 
-              <Button size="lg" onClick={beginExamSession}>
+              {Boolean(quiz.camera_proctoring) && (
+                <div className="mb-6 rounded-xl border border-hairline bg-surface-low p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-bold text-fg">
+                      <Video className="h-4 w-4 text-primary" />
+                      Camera Verification Required
+                    </div>
+                    {camReady ? (
+                      <Badge variant="live">Camera Ready</Badge>
+                    ) : (
+                      <Badge variant="draft">Permission Needed</Badge>
+                    )}
+                  </div>
+                  <div className="relative mx-auto mb-3 aspect-video max-w-[260px] overflow-hidden rounded-xl border border-hairline bg-surface-card">
+                    <video
+                      ref={briefingVideoRef}
+                      muted
+                      playsInline
+                      className={cn('h-full w-full -scale-x-100 object-cover', !camReady && 'hidden')}
+                    />
+                    {!camReady && (
+                      <div className="grid h-full w-full place-items-center text-muted">
+                        <CameraOff className="h-8 w-8 opacity-60" />
+                      </div>
+                    )}
+                  </div>
+                  {camError && (
+                    <p className="mb-3 text-center text-xs font-semibold text-error">{camError}</p>
+                  )}
+                  <Button
+                    type="button"
+                    variant={camReady ? 'ghost' : 'primary'}
+                    className="w-full"
+                    onClick={enableCameraPreview}
+                  >
+                    <Camera className="h-4 w-4" />
+                    {camReady ? 'Recheck Camera' : 'Enable Camera & Preview'}
+                  </Button>
+                </div>
+              )}
+
+              <Button
+                size="lg"
+                disabled={Boolean(quiz.camera_proctoring) && !camReady}
+                onClick={beginExamSession}
+              >
                 Enter Fullscreen &amp; Start Exam
               </Button>
             </Card>
@@ -794,13 +980,23 @@ export const StudentPortal: React.FC<Props> = ({
                   Strikes: {attempt.violation_count}/{quiz.max_violations}
                 </Badge>
               </div>
-              <Badge
-                variant={remainingSeconds <= 60 ? 'danger' : 'cyan'}
-                className={cn('text-sm', remainingSeconds <= 60 && 'animate-pulse')}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                {timerStr}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                {Number(quiz.per_question_seconds || 0) > 0 && (
+                  <Badge
+                    variant={questionRemaining <= 10 ? 'danger' : 'draft'}
+                    className={cn('text-xs', questionRemaining <= 10 && 'animate-pulse')}
+                  >
+                    Q Timer: {questionRemaining}s
+                  </Badge>
+                )}
+                <Badge
+                  variant={remainingSeconds <= 60 ? 'danger' : 'cyan'}
+                  className={cn('text-sm', remainingSeconds <= 60 && 'animate-pulse')}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  {timerStr}
+                </Badge>
+              </div>
             </Card>
 
             {/* Progress Bar */}
@@ -856,29 +1052,38 @@ export const StudentPortal: React.FC<Props> = ({
                 </Card>
 
                 <div className="flex items-center justify-between gap-3">
-                  <Button
-                    variant="ghost"
-                    disabled={currentIndex === 0}
-                    onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-                  >
-                    <ArrowLeft className="h-4 w-4" /> Previous
-                  </Button>
+                  {!quiz.disable_backtracking ? (
+                    <Button
+                      variant="ghost"
+                      disabled={currentIndex === 0}
+                      onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                    >
+                      <ArrowLeft className="h-4 w-4" /> Previous
+                    </Button>
+                  ) : (
+                    <Badge variant="ended">Forward-Only</Badge>
+                  )}
                   <div className="flex flex-wrap justify-center gap-1.5 lg:hidden">
-                    {questions.map((item, idx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setCurrentIndex(idx)}
-                        className={cn(
-                          'h-2.5 w-2.5 rounded-full transition',
-                          idx === currentIndex
-                            ? 'scale-125 bg-primary'
-                            : item.selected_index !== null && item.selected_index !== undefined
-                            ? 'bg-secondary'
-                            : 'bg-hairline'
-                        )}
-                      />
-                    ))}
+                    {questions.map((item, idx) => {
+                      const blocked = Boolean(quiz.disable_backtracking) && idx < currentIndex;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={blocked}
+                          onClick={() => !blocked && setCurrentIndex(idx)}
+                          className={cn(
+                            'h-2.5 w-2.5 rounded-full transition',
+                            idx === currentIndex
+                              ? 'scale-125 bg-primary'
+                              : item.selected_index !== null && item.selected_index !== undefined
+                              ? 'bg-secondary'
+                              : 'bg-hairline',
+                            blocked && 'opacity-40 cursor-not-allowed'
+                          )}
+                        />
+                      );
+                    })}
                   </div>
                   <Button
                     disabled={currentIndex === questions.length - 1}
@@ -903,18 +1108,21 @@ export const StudentPortal: React.FC<Props> = ({
                   {questions.map((item, idx) => {
                     const isAns =
                       item.selected_index !== null && item.selected_index !== undefined;
+                    const blocked = Boolean(quiz.disable_backtracking) && idx < currentIndex;
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setCurrentIndex(idx)}
+                        disabled={blocked}
+                        onClick={() => !blocked && setCurrentIndex(idx)}
                         className={cn(
                           'h-9 rounded-lg border font-mono text-xs font-bold transition-colors',
                           idx === currentIndex
                             ? 'border-primary bg-primary text-primary-fg'
                             : isAns
                             ? 'border-success/40 bg-success-container text-success-text'
-                            : 'border-hairline bg-surface-low text-muted hover:bg-surface-hover'
+                            : 'border-hairline bg-surface-low text-muted hover:bg-surface-hover',
+                          blocked && 'opacity-40 cursor-not-allowed'
                         )}
                       >
                         {idx + 1}
@@ -938,6 +1146,53 @@ export const StudentPortal: React.FC<Props> = ({
                 </Button>
               </Card>
             </div>
+            {Boolean(quiz.camera_proctoring) && (
+              <div
+                className={cn(
+                  'fixed bottom-4 right-4 z-40 overflow-hidden rounded-xl border-2 bg-surface-card transition-all',
+                  camStatus === 'alert'
+                    ? 'border-error'
+                    : camStatus === 'warning'
+                    ? 'border-warning'
+                    : camStatus === 'ok'
+                    ? 'border-success'
+                    : 'border-hairline',
+                  camCollapsed ? 'w-36' : 'w-40 sm:w-44'
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setCamCollapsed((c) => !c)}
+                  className="flex w-full items-center justify-between bg-surface-low px-2.5 py-1 text-[10px] font-mono font-bold text-fg"
+                >
+                  <span className="flex items-center gap-1 truncate">
+                    <span
+                      className={cn(
+                        'h-2 w-2 shrink-0 rounded-full',
+                        camStatus === 'alert'
+                          ? 'bg-error animate-pulse'
+                          : camStatus === 'warning'
+                          ? 'bg-warning animate-pulse'
+                          : camStatus === 'ok'
+                          ? 'bg-success'
+                          : 'bg-muted'
+                      )}
+                    />
+                    <span className="truncate">{camMessage || 'AI CAM'}</span>
+                  </span>
+                  <span className="ml-1 opacity-70">{camCollapsed ? '+' : '–'}</span>
+                </button>
+                <video
+                  ref={examVideoRef}
+                  muted
+                  playsInline
+                  className={cn(
+                    'aspect-video w-full -scale-x-100 object-cover',
+                    camCollapsed && 'hidden'
+                  )}
+                />
+              </div>
+            )}
           </motion.div>
         )}
 
