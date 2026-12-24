@@ -1,9 +1,10 @@
 /**
  * On-device Camera Proctoring Engine for ProctorPulse.
  * Runs 100% locally in the browser using @mediapipe/tasks-vision:
- * - FaceLandmarker: face missing, multiple faces, looking away / down
- * - ObjectDetector (efficientdet_lite0): cell phone / book detection
+ * - FaceLandmarker: face missing, multiple faces, head movement, pupil/iris movement, lip movement
+ * - ObjectDetector (efficientdet_lite0): cell phone / book in hand or in front of camera
  *
+ * Uses a two-stage Warn -> Strike flow so students are warned BEFORE a strike is logged.
  * Lazy-loaded ONLY when an instructor enables `camera_proctoring` on a quiz.
  */
 
@@ -15,7 +16,14 @@ export type CameraViolationEvent =
   | 'FACE_MISSING'
   | 'GAZE_AWAY'
   | 'EYE_GAZE_AWAY'
+  | 'LIP_MOVEMENT'
   | 'CAMERA_STOPPED';
+
+export interface ProctorWarning {
+  eventType: CameraViolationEvent | 'VOICE_DETECTED';
+  message: string;
+  secondsLeft: number;
+}
 
 export interface CameraViolationPayload {
   eventType: CameraViolationEvent;
@@ -26,16 +34,56 @@ export interface CameraViolationPayload {
 
 export interface CameraProctorCallbacks {
   onStatus?: (status: CameraStatus, message: string) => void;
+  onWarning?: (warning: ProctorWarning | null) => void;
+  onLipState?: (moving: boolean) => void;
   onViolation: (payload: CameraViolationPayload) => void;
 }
 
-const CHECK_INTERVAL_MS = 1200;
-const COOLDOWN_MS = 12000;
-const FACE_MISSING_MS = 4000;
-const MULTI_FACE_MS = 2400;
-const GAZE_AWAY_MS = 3500;
-const EYE_GAZE_AWAY_MS = 3200;
-const PHONE_DETECT_MS = 1000;
+const CHECK_INTERVAL_MS = 900;
+const COOLDOWN_MS = 14000;
+
+const THRESHOLDS: Record<
+  Exclude<CameraViolationEvent, 'CAMERA_STOPPED'>,
+  { warnMs: number; strikeMs: number; severity: 'medium' | 'high' | 'critical'; warnText: string }
+> = {
+  FACE_MISSING: {
+    warnMs: 1800,
+    strikeMs: 5800,
+    severity: 'medium',
+    warnText: 'Warning: Face not visible — stay in front of the camera.',
+  },
+  MULTIPLE_FACES: {
+    warnMs: 1000,
+    strikeMs: 4200,
+    severity: 'high',
+    warnText: 'Warning: Multiple people detected in frame.',
+  },
+  GAZE_AWAY: {
+    warnMs: 1600,
+    strikeMs: 5000,
+    severity: 'medium',
+    warnText: 'Warning: Keep your head facing the screen.',
+  },
+  EYE_GAZE_AWAY: {
+    warnMs: 1600,
+    strikeMs: 4800,
+    severity: 'medium',
+    warnText: 'Warning: Pupil gaze off-screen — keep your eyes on the quiz.',
+  },
+  LIP_MOVEMENT: {
+    warnMs: 1800,
+    strikeMs: 5200,
+    severity: 'medium',
+    warnText: 'Warning: Lip movement detected — avoid whispering or reading aloud.',
+  },
+  PHONE_DETECTED: {
+    warnMs: 700,
+    strikeMs: 3400,
+    severity: 'critical',
+    warnText: 'Warning: Phone or book detected — remove it immediately.',
+  },
+};
+
 const WASM_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
 const FACE_MODEL =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
@@ -108,21 +156,20 @@ function isHeadTurnedAway(landmarks: Landmark[]): { away: boolean; reason: strin
   const midY = (forehead.y + chin.y) / 2;
   const pitchOffset = (nose.y - midY) / faceHeight;
 
-  if (yawOffset > 0.24) {
+  if (yawOffset > 0.22) {
     return { away: true, reason: 'Head turned away from screen' };
   }
-  if (pitchOffset > 0.24) {
-    return { away: true, reason: 'Looking down (possible book or second device)' };
+  if (pitchOffset > 0.22) {
+    return { away: true, reason: 'Head tilted down (possible book or second device)' };
   }
   return { away: false, reason: '' };
 }
 
 /**
- * Coarse iris-based eye-gaze estimation using MediaPipe FaceLandmarker iris centers
- * (indices 468 = left iris center, 473 = right iris center) relative to eye corners/lids.
- * Works even when the student keeps their head still and moves only their eyes.
+ * Coarse pupil/iris-based gaze tracking using MediaPipe FaceLandmarker iris centers
+ * (468 = left iris, 473 = right iris) relative to eye corners and eyelids.
  */
-function isEyeGazeAway(landmarks: Landmark[]): { away: boolean; reason: string } {
+function isPupilGazeAway(landmarks: Landmark[]): { away: boolean; reason: string } {
   if (!landmarks || landmarks.length < 474) return { away: false, reason: '' };
 
   const lIris = landmarks[468];
@@ -153,13 +200,29 @@ function isEyeGazeAway(landmarks: Landmark[]): { away: boolean; reason: string }
   const rVert = (rIris.y - Math.min(rTop.y, rBottom.y)) / rHeight;
   const avgVert = (lVert + rVert) / 2;
 
-  if (avgHoriz < 0.28 || avgHoriz > 0.72) {
-    return { away: true, reason: 'Eyes repeatedly looking off-screen horizontally' };
+  if (avgHoriz < 0.3 || avgHoriz > 0.7) {
+    return { away: true, reason: 'Pupil movement off-screen (looking left/right)' };
   }
-  if (avgVert > 0.78) {
-    return { away: true, reason: 'Eyes looking down away from screen' };
+  if (avgVert > 0.76) {
+    return { away: true, reason: 'Pupil movement downward away from screen' };
   }
   return { away: false, reason: '' };
+}
+
+/**
+ * Computes inner-lip Mouth Aspect Ratio (MAR) using landmarks 13 (top), 14 (bottom),
+ * 78 (left corner), 308 (right corner).
+ */
+function getMouthAspectRatio(landmarks: Landmark[]): number | null {
+  if (!landmarks || landmarks.length < 309) return null;
+  const top = landmarks[13];
+  const bottom = landmarks[14];
+  const left = landmarks[78];
+  const right = landmarks[308];
+  if (!top || !bottom || !left || !right) return null;
+  const width = Math.max(0.02, Math.hypot(right.x - left.x, right.y - left.y));
+  const height = Math.hypot(bottom.x - top.x, bottom.y - top.y);
+  return height / width;
 }
 
 export interface CameraProctorHandle {
@@ -174,6 +237,8 @@ export async function startCameraProctor(
   let stopped = false;
   let runningCheck = false;
   let timerId: number | null = null;
+  let prevMar: number | null = null;
+  let recentLipActivity = 0;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let faceLandmarker: any = null;
@@ -186,6 +251,7 @@ export async function startCameraProctor(
     FACE_MISSING: null,
     GAZE_AWAY: null,
     EYE_GAZE_AWAY: null,
+    LIP_MOVEMENT: null,
     CAMERA_STOPPED: null,
   };
   const lastFired: Record<CameraViolationEvent, number> = {
@@ -194,6 +260,7 @@ export async function startCameraProctor(
     FACE_MISSING: 0,
     GAZE_AWAY: 0,
     EYE_GAZE_AWAY: 0,
+    LIP_MOVEMENT: 0,
     CAMERA_STOPPED: 0,
   };
 
@@ -223,8 +290,8 @@ export async function startCameraProctor(
             baseOptions: { modelAssetPath: FACE_MODEL, delegate: 'GPU' },
             runningMode: 'VIDEO',
             numFaces: 3,
-            minFaceDetectionConfidence: 0.5,
-            minFacePresenceConfidence: 0.5,
+            minFaceDetectionConfidence: 0.48,
+            minFacePresenceConfidence: 0.48,
           });
         } catch {
           faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
@@ -239,7 +306,7 @@ export async function startCameraProctor(
           objectDetector = await vision.ObjectDetector.createFromOptions(fileset, {
             baseOptions: { modelAssetPath: OBJECT_MODEL, delegate: 'CPU' },
             runningMode: 'VIDEO',
-            scoreThreshold: 0.5,
+            scoreThreshold: 0.42,
             categoryAllowlist: ['cell phone', 'book'],
           });
         } catch {
@@ -265,111 +332,144 @@ export async function startCameraProctor(
     callbacks.onStatus?.('ok', 'Camera OK');
   }
 
-  const updateSustained = (
-    event: CameraViolationEvent,
+  const evalEvent = (
+    event: Exclude<CameraViolationEvent, 'CAMERA_STOPPED'>,
     condition: boolean,
-    thresholdMs: number,
-    severity: 'medium' | 'high' | 'critical',
     details: string,
     now: number
-  ): boolean => {
+  ): { warned: ProctorWarning | null; struck: boolean } => {
+    const cfg = THRESHOLDS[event];
     if (!condition) {
       timers[event] = null;
-      return false;
+      return { warned: null, struck: false };
     }
     if (timers[event] === null) {
       timers[event] = now;
-      return false;
+      return { warned: null, struck: false };
     }
-    if (now - timers[event]! >= thresholdMs && now - lastFired[event] >= COOLDOWN_MS) {
+    const elapsed = now - timers[event]!;
+    if (elapsed >= cfg.strikeMs && now - lastFired[event] >= COOLDOWN_MS) {
       lastFired[event] = now;
       timers[event] = null;
       callbacks.onViolation({
         eventType: event,
-        severity,
+        severity: cfg.severity,
         details,
         snapshotData: captureVideoSnapshot(video),
       });
-      return true;
+      return { warned: null, struck: true };
     }
-    return false;
+    if (elapsed >= cfg.warnMs) {
+      const secs = Math.max(1, Math.ceil((cfg.strikeMs - elapsed) / 1000));
+      return {
+        warned: { eventType: event, message: cfg.warnText, secondsLeft: secs },
+        struck: false,
+      };
+    }
+    return { warned: null, struck: false };
   };
-
-  let tickCount = 0;
 
   const tick = () => {
     if (stopped || runningCheck || document.hidden || video.readyState < 2) return;
     runningCheck = true;
-    tickCount += 1;
     const now = Date.now();
     const ts = performance.now();
 
     try {
-      let warningMsg = '';
+      let activeWarning: ProctorWarning | null = null;
       let firedAlert = false;
+      let statusLabel = '';
 
-      // 1. Face / Multi-face / Head-pose check
+      // 1. Face / Multi-face / Head / Pupil / Lip detection
       if (faceLandmarker) {
         const result = faceLandmarker.detectForVideo(video, ts);
         const faces = result?.faceLandmarks || [];
         if (faces.length === 0) {
-          warningMsg = 'Face not visible';
-          if (
-            updateSustained(
-              'FACE_MISSING',
-              true,
-              FACE_MISSING_MS,
-              'medium',
-              'Student face missing from camera frame',
-              now
-            )
-          ) {
-            firedAlert = true;
-          }
+          callbacks.onLipState?.(false);
+          prevMar = null;
+          statusLabel = 'Face not visible';
+          const r = evalEvent('FACE_MISSING', true, 'Student face missing from camera frame', now);
+          if (r.struck) firedAlert = true;
+          else if (r.warned) activeWarning = r.warned;
+
           timers.MULTIPLE_FACES = null;
           timers.GAZE_AWAY = null;
+          timers.EYE_GAZE_AWAY = null;
+          timers.LIP_MOVEMENT = null;
         } else if (faces.length >= 2) {
-          warningMsg = `${faces.length} people in frame`;
-          if (
-            updateSustained(
-              'MULTIPLE_FACES',
-              true,
-              MULTI_FACE_MS,
-              'high',
-              `Multiple faces (${faces.length}) detected in camera frame`,
-              now
-            )
-          ) {
-            firedAlert = true;
-          }
+          callbacks.onLipState?.(false);
+          prevMar = null;
+          statusLabel = `${faces.length} people in frame`;
+          const r = evalEvent(
+            'MULTIPLE_FACES',
+            true,
+            `Multiple faces (${faces.length}) detected in camera frame`,
+            now
+          );
+          if (r.struck) firedAlert = true;
+          else if (r.warned) activeWarning = r.warned;
+
           timers.FACE_MISSING = null;
           timers.GAZE_AWAY = null;
+          timers.EYE_GAZE_AWAY = null;
+          timers.LIP_MOVEMENT = null;
         } else {
           timers.FACE_MISSING = null;
           timers.MULTIPLE_FACES = null;
-          const pose = isHeadTurnedAway(faces[0]);
-          const eye = isEyeGazeAway(faces[0]);
+
+          const lm = faces[0];
+          const pose = isHeadTurnedAway(lm);
+          const pupil = isPupilGazeAway(lm);
+
+          // Lip movement tracking (MAR openness or frame-to-frame delta)
+          const mar = getMouthAspectRatio(lm);
+          let lipMoving = false;
+          if (mar !== null) {
+            const delta = prevMar !== null ? Math.abs(mar - prevMar) : 0;
+            prevMar = mar;
+            if (mar > 0.14 || delta > 0.045) {
+              recentLipActivity = now;
+              lipMoving = true;
+            }
+          }
+          const sustainedLip = lipMoving || now - recentLipActivity < 1400;
+          callbacks.onLipState?.(sustainedLip);
+
           if (pose.away) {
-            warningMsg = 'Look at screen';
+            statusLabel = 'Head turned';
+            const r = evalEvent('GAZE_AWAY', true, pose.reason, now);
+            if (r.struck) firedAlert = true;
+            else if (r.warned) activeWarning = r.warned;
             timers.EYE_GAZE_AWAY = null;
-            if (updateSustained('GAZE_AWAY', true, GAZE_AWAY_MS, 'medium', pose.reason, now)) {
-              firedAlert = true;
-            }
-          } else if (eye.away) {
-            warningMsg = 'Eyes off screen';
+          } else if (pupil.away) {
+            statusLabel = 'Eyes off screen';
             timers.GAZE_AWAY = null;
-            if (updateSustained('EYE_GAZE_AWAY', true, EYE_GAZE_AWAY_MS, 'medium', eye.reason, now)) {
-              firedAlert = true;
-            }
+            const r = evalEvent('EYE_GAZE_AWAY', true, pupil.reason, now);
+            if (r.struck) firedAlert = true;
+            else if (r.warned) activeWarning = r.warned;
           } else {
             timers.GAZE_AWAY = null;
             timers.EYE_GAZE_AWAY = null;
           }
+
+          if (sustainedLip) {
+            if (!statusLabel) statusLabel = 'Lip movement';
+            const r = evalEvent(
+              'LIP_MOVEMENT',
+              true,
+              'Sustained lip movement detected (possible whispering or speaking)',
+              now
+            );
+            if (r.struck) firedAlert = true;
+            else if (!activeWarning && r.warned) activeWarning = r.warned;
+          } else {
+            timers.LIP_MOVEMENT = null;
+          }
         }
       }
 
-      // 2. Cell phone / book detection (every other tick to save battery/CPU)
-      if (objectDetector && tickCount % 2 === 0) {
+      // 2. Phone / Book detection (runs every tick for fast detection)
+      if (objectDetector) {
         const detResult = objectDetector.detectForVideo(video, ts);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const detections: any[] = detResult?.detections || [];
@@ -378,34 +478,32 @@ export async function startCameraProctor(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (c: any) =>
               (c.categoryName === 'cell phone' || c.categoryName === 'book') &&
-              (c.score ?? 0) >= 0.52
+              (c.score ?? 0) >= 0.42
           )
         );
         if (match) {
           const cat = match.categories[0];
           const label = cat.categoryName === 'book' ? 'Book / notes' : 'Mobile phone';
-          warningMsg = `${label} detected`;
-          if (
-            updateSustained(
-              'PHONE_DETECTED',
-              true,
-              PHONE_DETECT_MS,
-              'critical',
-              `${label} detected in frame (${Math.round((cat.score ?? 0) * 100)}% confidence)`,
-              now
-            )
-          ) {
-            firedAlert = true;
-          }
+          statusLabel = `${label} detected`;
+          const r = evalEvent(
+            'PHONE_DETECTED',
+            true,
+            `${label} detected in frame (${Math.round((cat.score ?? 0) * 100)}% confidence)`,
+            now
+          );
+          if (r.struck) firedAlert = true;
+          else if (r.warned) activeWarning = r.warned; // highest priority warning
         } else {
           timers.PHONE_DETECTED = null;
         }
       }
 
+      callbacks.onWarning?.(activeWarning);
+
       if (firedAlert) {
-        callbacks.onStatus?.('alert', warningMsg || 'Violation logged');
-      } else if (warningMsg) {
-        callbacks.onStatus?.('warning', warningMsg);
+        callbacks.onStatus?.('alert', statusLabel || 'Strike logged');
+      } else if (activeWarning || statusLabel) {
+        callbacks.onStatus?.('warning', statusLabel || 'Warning');
       } else {
         callbacks.onStatus?.('ok', 'Camera OK');
       }
@@ -424,6 +522,8 @@ export async function startCameraProctor(
       stopped = true;
       if (timerId !== null) window.clearInterval(timerId);
       videoTrack?.removeEventListener('ended', onTrackEnded);
+      callbacks.onWarning?.(null);
+      callbacks.onLipState?.(false);
       try {
         faceLandmarker?.close?.();
         objectDetector?.close?.();

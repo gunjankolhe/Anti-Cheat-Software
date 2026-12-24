@@ -24,6 +24,7 @@ import {
   stopCameraStream,
   type CameraProctorHandle,
   type CameraStatus,
+  type ProctorWarning,
 } from '@/lib/cameraProctor';
 import {
   requestMicrophoneStream,
@@ -32,6 +33,7 @@ import {
   stopAudioStream,
   type AudioProctorHandle,
   type AudioStatus,
+  type AudioWarning,
   type SpeechLang,
 } from '@/lib/audioProctor';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
@@ -105,6 +107,9 @@ export const StudentPortal: React.FC<Props> = ({
   const [micMessage, setMicMessage] = useState('');
   const [micReady, setMicReady] = useState(false);
   const [speechLang, setSpeechLang] = useState<SpeechLang>('en-IN');
+  const [camWarning, setCamWarning] = useState<ProctorWarning | null>(null);
+  const [audioWarning, setAudioWarning] = useState<AudioWarning | null>(null);
+  const lipMovingRef = useRef(false);
 
   const [violationModal, setViolationModal] = useState<{
     open: boolean;
@@ -162,6 +167,9 @@ export const StudentPortal: React.FC<Props> = ({
     setMicReady(false);
     setMicStatus('idle');
     setMicMessage('');
+    setCamWarning(null);
+    setAudioWarning(null);
+    lipMovingRef.current = false;
     try {
       wakeLockRef.current?.release();
       wakeLockRef.current = null;
@@ -614,6 +622,13 @@ export const StudentPortal: React.FC<Props> = ({
         setCamStatus(status);
         setCamMessage(msg);
       },
+      onWarning: (warning) => {
+        if (cancelled) return;
+        setCamWarning(warning);
+      },
+      onLipState: (moving) => {
+        lipMovingRef.current = moving;
+      },
       onViolation: (payload) => {
         if (cancelled) return;
         reportViolation(payload.eventType, payload.details, payload.severity, payload.snapshotData);
@@ -640,6 +655,10 @@ export const StudentPortal: React.FC<Props> = ({
         setMicStatus(status);
         setMicMessage(msg);
       },
+      onWarning: (warning) => {
+        setAudioWarning(warning);
+      },
+      isLipMoving: () => lipMovingRef.current,
       onViolation: (payload) => {
         reportViolation(payload.eventType, payload.details, payload.severity);
       },
@@ -1103,6 +1122,23 @@ export const StudentPortal: React.FC<Props> = ({
                 style={{ width: `${Math.round((answeredCount / questions.length) * 100)}%` }}
               />
             </div>
+
+            {/* Live Pre-Strike Warning Banner */}
+            {(camWarning || audioWarning) && (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/60 bg-warning-container px-4 py-2.5 text-xs font-bold text-warning-text"
+              >
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  {camWarning?.message || audioWarning?.message}
+                </span>
+                <span className="rounded-md border border-warning/50 bg-surface-card px-2 py-0.5 font-mono text-[11px] text-warning">
+                  Strike in {camWarning ? camWarning.secondsLeft : audioWarning?.secondsLeft}s
+                </span>
+              </div>
+            )}
 
             {/* Responsive Exam Grid (Phone 1 col, Laptop 2 col) */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">

@@ -58,6 +58,7 @@ RISK_WEIGHTS: dict[str, int] = {
     "FACE_MISSING": 20,
     "GAZE_AWAY": 15,
     "EYE_GAZE_AWAY": 15,
+    "LIP_MOVEMENT": 15,
     "WINDOW_FOCUS_LOST": 15,
     "BLOCKED_SHORTCUT": 15,
     "CLIPBOARD_BLOCKED": 10,
