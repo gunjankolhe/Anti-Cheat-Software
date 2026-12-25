@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlparse
 import defusedxml.ElementTree as ET
 
 from backend import db
+from backend.backup import build_backup_xlsx_bytes
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DIST_DIR = BASE_DIR / "dist"
@@ -64,7 +65,9 @@ RISK_WEIGHTS: dict[str, int] = {
     "CLIPBOARD_BLOCKED": 10,
 }
 
-MAX_SNAPSHOT_LEN = 90_000
+MAX_SNAPSHOT_LEN = 180_000
+SESSION_COOKIE_NAME = "pp_session"
+SESSION_TTL_SEC = 60 * 60 * 24 * 7  # 7 days
 
 
 def compute_risk_score(violations: list[dict], status: str) -> tuple[int, str]:
@@ -109,12 +112,12 @@ def generate_join_code(length: int = 6) -> str:
     return "".join(random.choice(alphabet) for _ in range(length))
 
 
-def seed_sample_quiz(cur) -> None:
+def seed_sample_quiz(cur, owner_id: int | None = None) -> None:
     quiz_id = db.insert_returning_id(
         cur,
         """
-        INSERT INTO quizzes (title, description, join_code, time_limit_minutes, max_violations, shuffle_questions, shuffle_options, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO quizzes (title, description, join_code, time_limit_minutes, max_violations, shuffle_questions, shuffle_options, owner_id, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             "CS & Cyber Security Readiness Quiz",
@@ -124,6 +127,7 @@ def seed_sample_quiz(cur) -> None:
             3,
             1,
             1,
+            owner_id,
             "live",
             utc_now_iso(),
         ),
@@ -529,6 +533,78 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
 
+    def _is_https(self) -> bool:
+        proto = (self.headers.get("X-Forwarded-Proto") or "").lower()
+        return proto == "https" or bool(os.environ.get("VERCEL"))
+
+    def _get_cookie(self, name: str) -> str:
+        raw = self.headers.get("Cookie") or ""
+        for part in raw.split(";"):
+            k, sep, v = part.strip().partition("=")
+            if sep and k == name:
+                return v.strip()
+        return ""
+
+    def _build_session_cookie(self, token: str, max_age: int = SESSION_TTL_SEC) -> str:
+        parts = [
+            f"{SESSION_COOKIE_NAME}={token}",
+            "Path=/",
+            "HttpOnly",
+            "SameSite=Lax",
+            f"Max-Age={max_age}",
+        ]
+        if self._is_https():
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def get_current_user(self) -> dict | None:
+        token = self._get_cookie(SESSION_COOKIE_NAME)
+        if not token:
+            return None
+        now_ts = utc_now_ts()
+        with db.DB_LOCK:
+            cur = db.get_cursor()
+            row = cur.execute(
+                """
+                SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.created_at, s.expires_at
+                FROM sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token = ?
+                """,
+                (token,),
+            ).fetchone()
+            if not row or not row.get("is_active") or float(row.get("expires_at") or 0) < now_ts:
+                if row:
+                    cur.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                    db.commit()
+                return None
+            return {
+                "id": int(row["id"]),
+                "username": row["username"],
+                "display_name": row["display_name"] or row["username"],
+                "role": row["role"],
+                "is_active": int(row["is_active"]),
+                "created_at": row["created_at"],
+            }
+
+    def require_auth(self, super_admin_only: bool = False) -> dict | None:
+        user = self.get_current_user()
+        if not user:
+            self.send_json({"error": "Authentication required"}, status=401)
+            return None
+        if super_admin_only and user["role"] != "super_admin":
+            self.send_json({"error": "Super admin access required"}, status=403)
+            return None
+        return user
+
+    def can_access_quiz(self, cur, user: dict, quiz_id: int) -> dict | None:
+        quiz = cur.execute("SELECT * FROM quizzes WHERE id = ?", (quiz_id,)).fetchone()
+        if not quiz:
+            return None
+        if user["role"] == "super_admin" or int(quiz.get("owner_id") or 0) == user["id"]:
+            return quiz
+        return None
+
     def send_cors_headers(self) -> None:
         origin = self.headers.get("Origin")
         if not origin:
@@ -542,11 +618,12 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         same_origins = {f"http://{host}", f"https://{host}"} if host else set()
         if origin in allowed or origin in same_origins:
             self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header(
                 "Access-Control-Allow-Headers",
-                "Content-Type, X-Instructor-Pin, X-Session-Token",
+                "Content-Type, X-Session-Token",
             )
 
     def do_OPTIONS(self) -> None:
@@ -576,16 +653,25 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         content_type: str = "text/plain; charset=utf-8",
         filename: str | None = None,
     ) -> None:
-        body = text.encode("utf-8")
+        self.send_bytes(text.encode("utf-8"), status=status, content_type=content_type, filename=filename)
+
+    def send_bytes(
+        self,
+        data: bytes,
+        status: int = 200,
+        content_type: str = "application/octet-stream",
+        filename: str | None = None,
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
         self.send_security_headers()
         self.send_cors_headers()
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(data)
 
     def read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
@@ -650,7 +736,8 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             db.commit()
         except Exception as exc:
             db.rollback()
-            self.send_json({"error": f"Server error: {exc}"}, status=500)
+            print(f"[GET error] {exc}")
+            self.send_json({"error": "Internal server error"}, status=500)
 
     def _handle_get(self) -> None:
         parsed = urlparse(self.path)
@@ -732,28 +819,93 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(self._build_student_attempt_payload(cur, attempt, quiz))
             return
 
-        # Instructor: list quizzes
-        if path == "/api/instructor/quizzes":
-            if not self.verify_instructor():
+        if path == "/api/auth/me":
+            user = self.get_current_user()
+            if not user:
+                self.send_json({"error": "Not authenticated"}, status=401)
+                return
+            self.send_json({"user": user})
+            return
+
+        # Super Admin: list instructors
+        if path == "/api/admin/instructors":
+            user = self.require_auth(super_admin_only=True)
+            if not user:
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
                 rows = cur.execute(
                     """
-                    SELECT q.*,
-                           (SELECT COUNT(*) FROM questions WHERE quiz_id = q.id) AS question_count,
-                           (SELECT COUNT(*) FROM attempts WHERE quiz_id = q.id) AS attempt_count,
-                           (SELECT COUNT(*) FROM violations WHERE quiz_id = q.id) AS violation_count
-                    FROM quizzes q
-                    ORDER BY q.id DESC
+                    SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.created_at,
+                           (SELECT COUNT(*) FROM quizzes q WHERE q.owner_id = u.id) AS quiz_count,
+                           (SELECT COUNT(*) FROM attempts a JOIN quizzes q ON q.id = a.quiz_id WHERE q.owner_id = u.id) AS student_count
+                    FROM users u
+                    ORDER BY CASE WHEN u.role = 'super_admin' THEN 0 ELSE 1 END, u.id DESC
                     """
                 ).fetchall()
                 self.send_json(rows)
             return
 
-        # Instructor: get quiz details + questions
+        # Super Admin: download automated Excel (.xlsx) backup (no password hashes)
+        if path == "/api/admin/backup":
+            user = self.require_auth(super_admin_only=True)
+            if not user:
+                return
+            with db.DB_LOCK:
+                cur = db.get_cursor()
+                xlsx_bytes = build_backup_xlsx_bytes(cur)
+            ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            self.send_bytes(
+                xlsx_bytes,
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                filename=f"proctorplus_backup_{ts}.xlsx",
+            )
+            return
+
+        # Instructor / Super Admin: list quizzes (scoped by owner for instructors)
+        if path == "/api/instructor/quizzes":
+            user = self.require_auth()
+            if not user:
+                return
+            with db.DB_LOCK:
+                cur = db.get_cursor()
+                if user["role"] == "super_admin":
+                    rows = cur.execute(
+                        """
+                        SELECT q.*,
+                               u.display_name AS owner_name,
+                               u.username AS owner_username,
+                               (SELECT COUNT(*) FROM questions WHERE quiz_id = q.id) AS question_count,
+                               (SELECT COUNT(*) FROM attempts WHERE quiz_id = q.id) AS attempt_count,
+                               (SELECT COUNT(*) FROM violations WHERE quiz_id = q.id) AS violation_count
+                        FROM quizzes q
+                        LEFT JOIN users u ON u.id = q.owner_id
+                        ORDER BY q.id DESC
+                        """
+                    ).fetchall()
+                else:
+                    rows = cur.execute(
+                        """
+                        SELECT q.*,
+                               u.display_name AS owner_name,
+                               u.username AS owner_username,
+                               (SELECT COUNT(*) FROM questions WHERE quiz_id = q.id) AS question_count,
+                               (SELECT COUNT(*) FROM attempts WHERE quiz_id = q.id) AS attempt_count,
+                               (SELECT COUNT(*) FROM violations WHERE quiz_id = q.id) AS violation_count
+                        FROM quizzes q
+                        LEFT JOIN users u ON u.id = q.owner_id
+                        WHERE q.owner_id = ?
+                        ORDER BY q.id DESC
+                        """,
+                        (user["id"],),
+                    ).fetchall()
+                self.send_json(rows)
+            return
+
+        # Instructor / Super Admin: get quiz details + questions
         if path.startswith("/api/instructor/quizzes/") and path.endswith("/details"):
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             try:
                 quiz_id = int(path.split("/")[4])
@@ -762,7 +914,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
-                quiz = cur.execute("SELECT * FROM quizzes WHERE id = ?", (quiz_id,)).fetchone()
+                quiz = self.can_access_quiz(cur, user, quiz_id)
                 if not quiz:
                     self.send_json({"error": "Quiz not found"}, status=404)
                     return
@@ -778,9 +930,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 self.send_json({"quiz": quiz, "questions": q_list})
             return
 
-        # Instructor: live proctor monitor
+        # Instructor / Super Admin: live proctor monitor
         if path.startswith("/api/instructor/quizzes/") and path.endswith("/monitor"):
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             try:
                 quiz_id = int(path.split("/")[4])
@@ -789,7 +942,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
-                quiz = cur.execute("SELECT * FROM quizzes WHERE id = ?", (quiz_id,)).fetchone()
+                quiz = self.can_access_quiz(cur, user, quiz_id)
                 if not quiz:
                     self.send_json({"error": "Quiz not found"}, status=404)
                     return
@@ -937,9 +1090,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 })
             return
 
-        # Instructor: export CSV results
+        # Instructor / Super Admin: export CSV results
         if path.startswith("/api/instructor/quizzes/") and path.endswith("/export"):
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             try:
                 quiz_id = int(path.split("/")[4])
@@ -948,7 +1102,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
-                quiz = cur.execute("SELECT * FROM quizzes WHERE id = ?", (quiz_id,)).fetchone()
+                quiz = self.can_access_quiz(cur, user, quiz_id)
                 if not quiz:
                     self.send_json({"error": "Quiz not found"}, status=404)
                     return
@@ -1015,7 +1169,8 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             db.commit()
         except Exception as exc:
             db.rollback()
-            self.send_json({"error": f"Server error: {exc}"}, status=500)
+            print(f"[POST error] {exc}")
+            self.send_json({"error": "Internal server error"}, status=500)
 
     def _handle_post(self) -> None:
         ensure_db_ready()
@@ -1023,8 +1178,8 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
         body = self.read_json_body()
 
-        # Instructor auth with rate limiting (HTTP 429)
-        if path == "/api/instructor/auth":
+        # Staff login (username + password, Argon2id, rate-limited, HttpOnly cookie)
+        if path == "/api/auth/login":
             ip = self.get_client_ip()
             now = time.time()
             with _RATE_LOCK:
@@ -1039,27 +1194,132 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     )
                     return
 
-            candidate = str(body.get("pin") or "")
-            if verify_instructor_pin(candidate):
-                with _RATE_LOCK:
-                    _LOGIN_FAILURES.pop(ip, None)
-                self.send_json({"ok": True})
-            else:
-                with _RATE_LOCK:
-                    _LOGIN_FAILURES.setdefault(ip, []).append(now)
-                self.send_json({"error": "Incorrect password / PIN"}, status=401)
+            username = str(body.get("username") or "").strip().lower()
+            password = str(body.get("password") or "")
+            if not username or not password:
+                self.send_json({"error": "Username and password are required."}, status=400)
+                return
+
+            with db.DB_LOCK:
+                cur = db.get_cursor()
+                user_row = cur.execute(
+                    "SELECT * FROM users WHERE LOWER(username) = LOWER(?)",
+                    (username,),
+                ).fetchone()
+                valid = bool(
+                    user_row
+                    and user_row.get("is_active")
+                    and db.verify_password(password, str(user_row["password_hash"]))
+                )
+                if not valid:
+                    with _RATE_LOCK:
+                        _LOGIN_FAILURES.setdefault(ip, []).append(now)
+                    self.send_json({"error": "Invalid username or password"}, status=401)
+                    return
+
+                # Upgrade legacy hash to Argon2id transparently if needed
+                if db.needs_rehash(str(user_row["password_hash"])):
+                    cur.execute(
+                        "UPDATE users SET password_hash = ? WHERE id = ?",
+                        (db.hash_password(password), user_row["id"]),
+                    )
+
+                token = secrets.token_urlsafe(32)
+                cur.execute(
+                    "INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+                    (token, user_row["id"], now + SESSION_TTL_SEC, utc_now_iso()),
+                )
+                db.commit()
+
+            with _RATE_LOCK:
+                _LOGIN_FAILURES.pop(ip, None)
+
+            safe_user = {
+                "id": int(user_row["id"]),
+                "username": user_row["username"],
+                "display_name": user_row["display_name"] or user_row["username"],
+                "role": user_row["role"],
+                "is_active": int(user_row["is_active"]),
+                "created_at": user_row["created_at"],
+            }
+            self.send_json(
+                {"ok": True, "user": safe_user},
+                extra_headers={"Set-Cookie": self._build_session_cookie(token)},
+            )
             return
 
-        # Instructor change password
-        if path == "/api/instructor/change-password":
-            if not self.verify_instructor():
+        # Staff logout (revokes DB session + clears cookie)
+        if path == "/api/auth/logout":
+            token = self._get_cookie(SESSION_COOKIE_NAME)
+            if token:
+                with db.DB_LOCK:
+                    cur = db.get_cursor()
+                    cur.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                    db.commit()
+            self.send_json(
+                {"ok": True},
+                extra_headers={"Set-Cookie": self._build_session_cookie("", max_age=0)},
+            )
+            return
+
+        # Authenticated user password change
+        if path == "/api/auth/change-password":
+            user = self.require_auth()
+            if not user:
                 return
-            new_pw = (body.get("new_password") or "").strip()
-            if len(new_pw) < 3:
-                self.send_json({"error": "New password must be at least 3 characters"}, status=400)
+            current_pw = str(body.get("current_password") or "")
+            new_pw = str(body.get("new_password") or "").strip()
+            if len(new_pw) < 6:
+                self.send_json({"error": "New password must be at least 6 characters"}, status=400)
                 return
-            set_instructor_pin(new_pw)
+            with db.DB_LOCK:
+                cur = db.get_cursor()
+                row = cur.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+                if not row or not db.verify_password(current_pw, str(row["password_hash"])):
+                    self.send_json({"error": "Current password is incorrect"}, status=401)
+                    return
+                cur.execute(
+                    "UPDATE users SET password_hash = ? WHERE id = ?",
+                    (db.hash_password(new_pw), user["id"]),
+                )
+                db.commit()
             self.send_json({"ok": True})
+            return
+
+        # Super Admin: create new instructor account
+        if path == "/api/admin/instructors":
+            user = self.require_auth(super_admin_only=True)
+            if not user:
+                return
+            username = str(body.get("username") or "").strip().lower()
+            display_name = str(body.get("display_name") or "").strip() or username
+            password = str(body.get("password") or "")
+            if not username or len(username) < 3:
+                self.send_json({"error": "Username/email must be at least 3 characters"}, status=400)
+                return
+            if len(password) < 6:
+                self.send_json({"error": "Password must be at least 6 characters"}, status=400)
+                return
+            with db.DB_LOCK:
+                cur = db.get_cursor()
+                exists = cur.execute("SELECT 1 FROM users WHERE LOWER(username) = LOWER(?)", (username,)).fetchone()
+                if exists:
+                    self.send_json({"error": "An account with this username already exists"}, status=409)
+                    return
+                uid = db.insert_returning_id(
+                    cur,
+                    """
+                    INSERT INTO users (username, display_name, password_hash, role, is_active, created_at)
+                    VALUES (?, ?, ?, 'instructor', 1, ?)
+                    """,
+                    (username, display_name[:120], db.hash_password(password), utc_now_iso()),
+                )
+                db.commit()
+                created = cur.execute(
+                    "SELECT id, username, display_name, role, is_active, created_at FROM users WHERE id = ?",
+                    (uid,),
+                ).fetchone()
+            self.send_json(created, status=201)
             return
 
         # Student: Join quiz
@@ -1366,9 +1626,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(self._build_student_attempt_payload(cur, attempt, quiz))
             return
 
-        # Instructor: Create quiz
+        # Instructor / Super Admin: Create quiz (owned by current user)
         if path == "/api/instructor/quizzes":
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             title = (body.get("title") or "").strip()
             if not title:
@@ -1397,13 +1658,13 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     INSERT INTO quizzes (
                         title, description, join_code, time_limit_minutes, max_violations,
                         shuffle_questions, shuffle_options, per_question_seconds,
-                        disable_backtracking, camera_proctoring, status, created_at
+                        disable_backtracking, camera_proctoring, owner_id, status, created_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
                     """,
                     (
                         title, description, join_code, time_limit, max_violations,
-                        shuffle_q, shuffle_o, per_q_sec, disable_back, cam_proctor, utc_now_iso(),
+                        shuffle_q, shuffle_o, per_q_sec, disable_back, cam_proctor, user["id"], utc_now_iso(),
                     ),
                 )
                 db.commit()
@@ -1411,9 +1672,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(quiz, status=201)
             return
 
-        # Instructor: Add question(s)
+        # Instructor / Super Admin: Add question(s)
         if path.startswith("/api/instructor/quizzes/") and path.endswith("/questions"):
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             try:
                 quiz_id = int(path.split("/")[4])
@@ -1428,7 +1690,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
 
             with db.DB_LOCK:
                 cur = db.get_cursor()
-                quiz = cur.execute("SELECT id FROM quizzes WHERE id = ?", (quiz_id,)).fetchone()
+                quiz = self.can_access_quiz(cur, user, quiz_id)
                 if not quiz:
                     self.send_json({"error": "Quiz not found"}, status=404)
                     return
@@ -1469,9 +1731,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "inserted_ids": inserted}, status=201)
             return
 
-        # Instructor: Import file (.docx / .xlsx / .csv)
+        # Instructor / Super Admin: Import file (.docx / .xlsx / .csv)
         if path.startswith("/api/instructor/quizzes/") and path.endswith("/import-file"):
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             try:
                 quiz_id = int(path.split("/")[4])
@@ -1502,7 +1765,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
 
             with db.DB_LOCK:
                 cur = db.get_cursor()
-                quiz = cur.execute("SELECT id FROM quizzes WHERE id = ?", (quiz_id,)).fetchone()
+                quiz = self.can_access_quiz(cur, user, quiz_id)
                 if not quiz:
                     self.send_json({"error": "Quiz not found"}, status=404)
                     return
@@ -1535,9 +1798,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "inserted_count": len(inserted)}, status=201)
             return
 
-        # Instructor: Update quiz status
+        # Instructor / Super Admin: Update quiz status
         if path.startswith("/api/instructor/quizzes/") and path.endswith("/status"):
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             try:
                 quiz_id = int(path.split("/")[4])
@@ -1550,6 +1814,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
+                quiz = self.can_access_quiz(cur, user, quiz_id)
+                if not quiz:
+                    self.send_json({"error": "Quiz not found"}, status=404)
+                    return
                 cur.execute("UPDATE quizzes SET status = ? WHERE id = ?", (new_status, quiz_id))
                 if new_status == "ended":
                     active = cur.execute(
@@ -1562,9 +1830,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "status": new_status})
             return
 
-        # Instructor: Attempt actions (unlock / lock / force_submit)
+        # Instructor / Super Admin: Attempt actions (unlock / lock / force_submit)
         if path.startswith("/api/instructor/attempts/") and path.endswith("/action"):
-            if not self.verify_instructor():
+            user = self.require_auth()
+            if not user:
                 return
             try:
                 attempt_id = int(path.split("/")[4])
@@ -1575,7 +1844,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             with db.DB_LOCK:
                 cur = db.get_cursor()
                 attempt = cur.execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
-                if not attempt:
+                if not attempt or not self.can_access_quiz(cur, user, int(attempt["quiz_id"])):
                     self.send_json({"error": "Attempt not found"}, status=404)
                     return
                 if action == "unlock":
@@ -1602,13 +1871,36 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             db.commit()
         except Exception as exc:
             db.rollback()
-            self.send_json({"error": f"Server error: {exc}"}, status=500)
+            print(f"[DELETE error] {exc}")
+            self.send_json({"error": "Internal server error"}, status=500)
 
     def _handle_delete(self) -> None:
         ensure_db_ready()
         parsed = urlparse(self.path)
         path = parsed.path
-        if not self.verify_instructor():
+
+        # Super Admin: delete instructor account
+        if path.startswith("/api/admin/instructors/"):
+            user = self.require_auth(super_admin_only=True)
+            if not user:
+                return
+            try:
+                target_id = int(path.split("/")[4])
+            except Exception:
+                self.send_json({"error": "Invalid user ID"}, status=400)
+                return
+            if target_id == user["id"]:
+                self.send_json({"error": "Cannot delete your own super admin account"}, status=400)
+                return
+            with db.DB_LOCK:
+                cur = db.get_cursor()
+                cur.execute("DELETE FROM users WHERE id = ? AND role != 'super_admin'", (target_id,))
+                db.commit()
+            self.send_json({"ok": True})
+            return
+
+        user = self.require_auth()
+        if not user:
             return
 
         if path.startswith("/api/instructor/questions/"):
@@ -1619,6 +1911,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
+                q = cur.execute("SELECT quiz_id FROM questions WHERE id = ?", (q_id,)).fetchone()
+                if not q or not self.can_access_quiz(cur, user, int(q["quiz_id"])):
+                    self.send_json({"error": "Question not found"}, status=404)
+                    return
                 cur.execute("DELETE FROM questions WHERE id = ?", (q_id,))
                 db.commit()
             self.send_json({"ok": True})
@@ -1632,6 +1928,9 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
+                if not self.can_access_quiz(cur, user, quiz_id):
+                    self.send_json({"error": "Quiz not found"}, status=404)
+                    return
                 cur.execute("DELETE FROM quizzes WHERE id = ?", (quiz_id,))
                 db.commit()
             self.send_json({"ok": True})
@@ -1645,6 +1944,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 return
             with db.DB_LOCK:
                 cur = db.get_cursor()
+                att = cur.execute("SELECT quiz_id FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
+                if not att or not self.can_access_quiz(cur, user, int(att["quiz_id"])):
+                    self.send_json({"error": "Attempt not found"}, status=404)
+                    return
                 cur.execute("DELETE FROM attempts WHERE id = ?", (attempt_id,))
                 db.commit()
             self.send_json({"ok": True})

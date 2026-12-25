@@ -1,6 +1,19 @@
 export type QuizStatus = 'draft' | 'live' | 'ended';
 export type AttemptStatus = 'in_progress' | 'submitted' | 'locked';
 
+export type UserRole = 'super_admin' | 'instructor';
+
+export interface AuthUser {
+  id: number;
+  username: string;
+  display_name: string;
+  role: UserRole;
+  is_active: number;
+  created_at: string;
+  quiz_count?: number;
+  student_count?: number;
+}
+
 export interface Quiz {
   id: number;
   title: string;
@@ -13,6 +26,9 @@ export interface Quiz {
   per_question_seconds?: number;
   disable_backtracking?: number;
   camera_proctoring?: number;
+  owner_id?: number;
+  owner_name?: string;
+  owner_username?: string;
   status: QuizStatus;
   created_at: string;
   question_count?: number;

@@ -7,16 +7,21 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   GraduationCap,
   KeyRound,
   Lock,
+  Moon,
   Play,
   Plus,
   QrCode,
   RefreshCw,
+  Settings,
   Shield,
   Square,
+  Sun,
   Trash2,
   Unlock,
   Upload,
@@ -27,10 +32,13 @@ import {
 import { Badge, Button, Card, Input, Modal, Textarea } from '@/components/ui/primitives';
 import { generateQrSvg } from '@/lib/qr';
 import { cn } from '@/lib/utils';
-import type { AttemptInfo, MonitorData, Question, Quiz, QuizStatus } from '@/types';
+import type { AttemptInfo, AuthUser, MonitorData, Question, Quiz, QuizStatus } from '@/types';
 
 interface Props {
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
+  onAuthChange?: (authed: boolean) => void;
 }
 
 type InstructorTab = 'proctor' | 'questions' | 'analytics';
@@ -190,11 +198,17 @@ const InstructorDashboardSkeleton: React.FC = () => (
   </div>
 );
 
-export const InstructorConsole: React.FC<Props> = ({ notify }) => {
-  const [pin, setPin] = useState(() => sessionStorage.getItem('pp_instructor_pin') || '');
-  const [pinInput, setPinInput] = useState('');
-  const [authed, setAuthed] = useState(false);
-  const [authChecking, setAuthChecking] = useState(() => !!sessionStorage.getItem('pp_instructor_pin'));
+export const InstructorConsole: React.FC<Props> = ({
+  notify,
+  isDark = true,
+  onToggleTheme,
+  onAuthChange,
+}) => {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [usernameInput, setUsernameInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
   const [submittingLogin, setSubmittingLogin] = useState(false);
 
   const [joinBaseUrl, setJoinBaseUrl] = useState(window.location.origin);
@@ -206,20 +220,40 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const [loadingQuizData, setLoadingQuizData] = useState(false);
   const [activeTab, setActiveTab] = useState<InstructorTab>('proctor');
 
+  // Super Admin state
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [instructors, setInstructors] = useState<AuthUser[]>([]);
+  const [loadingInstructors, setLoadingInstructors] = useState(false);
+  const [newInstName, setNewInstName] = useState('');
+  const [newInstUser, setNewInstUser] = useState('');
+  const [newInstPass, setNewInstPass] = useState('');
+
   const detailsCacheRef = useRef<Map<number, { quiz: Quiz; questions: Question[] }>>(new Map());
   const monitorCacheRef = useRef<Map<number, MonitorData>>(new Map());
   const selectedQuizIdRef = useRef<number | null>(null);
   const monitorInFlightQuizRef = useRef<number | null>(null);
   const detailsAbortRef = useRef<AbortController | null>(null);
   const monitorAbortRef = useRef<AbortController | null>(null);
-  const verifiedPinRef = useRef<string>('');
 
   selectedQuizIdRef.current = selectedQuizId;
+  const authed = !!user;
+  const isSuperAdmin = user?.role === 'super_admin';
+
+  useEffect(() => {
+    onAuthChange?.(authed);
+  }, [authed, onAuthChange]);
+
+  useEffect(() => {
+    return () => {
+      onAuthChange?.(false);
+    };
+  }, [onAuthChange]);
 
   // Modals
   const [createOpen, setCreateOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [timelineAttempt, setTimelineAttempt] = useState<AttemptInfo | null>(null);
 
   // Create Quiz form
@@ -253,27 +287,13 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   const headers = useCallback(
     () => ({
       'Content-Type': 'application/json',
-      'X-Instructor-Pin': pin,
     }),
-    [pin]
+    []
   );
-
-  const verifyPin = useCallback(async (candidate: string) => {
-    try {
-      const res = await fetch('/api/instructor/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: candidate }),
-      });
-      return res.ok;
-    } catch {
-      return false;
-    }
-  }, []);
 
   const loadServerInfo = useCallback(async () => {
     try {
-      const res = await fetch('/api/server-info');
+      const res = await fetch('/api/server-info', { credentials: 'include' });
       const data = await res.json();
       if (data.join_base_url) setJoinBaseUrl(data.join_base_url);
     } catch {
@@ -281,18 +301,19 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     }
   }, []);
 
-  const loadQuizzes = useCallback(async (overridePin?: string) => {
-    const activePin = overridePin ?? pin;
+  const loadQuizzes = useCallback(async () => {
     setLoadingQuizzes(true);
     try {
-      const reqHeaders = {
-        'Content-Type': 'application/json',
-        'X-Instructor-Pin': activePin,
-      };
-      let res = await fetch('/api/instructor/quizzes', { headers: reqHeaders });
+      let res = await fetch('/api/instructor/quizzes', {
+        headers: headers(),
+        credentials: 'include',
+      });
       if (!res.ok && res.status >= 500) {
         await new Promise((r) => setTimeout(r, 400));
-        res = await fetch('/api/instructor/quizzes', { headers: reqHeaders });
+        res = await fetch('/api/instructor/quizzes', {
+          headers: headers(),
+          credentials: 'include',
+        });
       }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -301,19 +322,34 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       }
       const list: Quiz[] = await res.json();
       setQuizzes(list);
-      setSelectedQuizId((prev) => prev ?? (list.length > 0 ? list[0].id : null));
+      setSelectedQuizId((prev) =>
+        prev && list.some((q) => q.id === prev) ? prev : list.length > 0 ? list[0].id : null
+      );
     } catch {
       notify('Could not reach server to load quizzes', 'error');
     } finally {
       setLoadingQuizzes(false);
     }
-  }, [pin, notify]);
+  }, [headers, notify]);
+
+  const loadInstructors = useCallback(async () => {
+    setLoadingInstructors(true);
+    try {
+      const res = await fetch('/api/admin/instructors', { credentials: 'include' });
+      if (res.ok) {
+        setInstructors(await res.json());
+      }
+    } finally {
+      setLoadingInstructors(false);
+    }
+  }, []);
 
   const loadQuizDetails = useCallback(
     async (qid: number, signal?: AbortSignal) => {
       try {
         const res = await fetch(`/api/instructor/quizzes/${qid}/details`, {
           headers: headers(),
+          credentials: 'include',
           signal,
         });
         if (!res.ok) return;
@@ -336,6 +372,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       try {
         const res = await fetch(`/api/instructor/quizzes/${qid}/monitor`, {
           headers: headers(),
+          credentials: 'include',
           signal: options?.signal,
         });
         if (!res.ok) return;
@@ -355,38 +392,31 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     [headers]
   );
 
-  // Auto-login if session PIN exists (skips duplicate verify when just logged in via form)
+  // Restore HttpOnly cookie session on mount
   useEffect(() => {
-    if (!pin) {
-      setAuthed(false);
-      setAuthChecking(false);
-      return;
-    }
-    if (verifiedPinRef.current === pin) {
-      setAuthed(true);
-      setAuthChecking(false);
-      return;
-    }
     let cancelled = false;
-    setAuthChecking(true);
-    verifyPin(pin).then((ok) => {
-      if (cancelled) return;
-      if (ok) {
-        verifiedPinRef.current = pin;
-        setAuthed(true);
-        loadServerInfo();
-        loadQuizzes(pin);
-      } else {
-        setPin('');
-        sessionStorage.removeItem('pp_instructor_pin');
-        setAuthed(false);
-      }
-      setAuthChecking(false);
-    });
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          const data = await res.json();
+          setUser(data.user);
+          loadServerInfo();
+          loadQuizzes();
+        } else {
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthChecking(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [pin, verifyPin, loadServerInfo, loadQuizzes]);
+  }, [loadServerInfo, loadQuizzes]);
 
   // Load selected quiz details immediately from cache (if available) + abort stale requests
   useEffect(() => {
@@ -432,39 +462,110 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const candidate = pinInput.trim();
     setSubmittingLogin(true);
     try {
-      if (await verifyPin(candidate)) {
-        verifiedPinRef.current = candidate;
-        sessionStorage.setItem('pp_instructor_pin', candidate);
-        setPin(candidate);
-        setPinInput('');
-        setAuthed(true);
-        loadServerInfo();
-        loadQuizzes(candidate);
-      } else {
-        notify('Incorrect password / PIN', 'error');
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          username: usernameInput.trim(),
+          password: passwordInput,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(data.error || 'Invalid username or password', 'error');
+        return;
       }
+      setUser(data.user);
+      setUsernameInput('');
+      setPasswordInput('');
+      notify(`Welcome, ${data.user.display_name}!`, 'success');
+      loadServerInfo();
+      loadQuizzes();
+    } catch {
+      notify('Network error signing in', 'error');
     } finally {
       setSubmittingLogin(false);
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     detailsAbortRef.current?.abort();
     monitorAbortRef.current?.abort();
     monitorInFlightQuizRef.current = null;
-    verifiedPinRef.current = '';
     detailsCacheRef.current.clear();
     monitorCacheRef.current.clear();
-    sessionStorage.removeItem('pp_instructor_pin');
-    setPin('');
-    setAuthed(false);
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+    setUser(null);
     setQuizzes([]);
+    setInstructors([]);
     setSelectedQuizId(null);
     setQuizDetails(null);
     setMonitor(null);
+  };
+
+  const handleCreateInstructor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/instructors', {
+      method: 'POST',
+      headers: headers(),
+      credentials: 'include',
+      body: JSON.stringify({
+        display_name: newInstName.trim(),
+        username: newInstUser.trim(),
+        password: newInstPass,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      notify(data.error || 'Could not create instructor', 'error');
+      return;
+    }
+    setNewInstName('');
+    setNewInstUser('');
+    setNewInstPass('');
+    notify(`Created instructor account for ${data.display_name}`, 'success');
+    loadInstructors();
+  };
+
+  const handleDeleteInstructor = async (id: number, name: string) => {
+    if (!window.confirm(`Remove instructor "${name}"? Their account will no longer be able to log in.`)) return;
+    const prev = instructors;
+    setInstructors((list) => list.filter((u) => u.id !== id));
+    const res = await fetch(`/api/admin/instructors/${id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      setInstructors(prev);
+      notify('Failed to remove instructor', 'error');
+      return;
+    }
+    notify(`Removed ${name}`, 'info');
+  };
+
+  const handleDownloadBackup = async () => {
+    const res = await fetch('/api/admin/backup', { credentials: 'include' });
+    if (!res.ok) {
+      notify('Failed to generate backup', 'error');
+      return;
+    }
+    const contentType = res.headers.get('content-type') || '';
+    const isXlsx = contentType.includes('spreadsheetml.sheet');
+    if (!isXlsx) {
+      notify('Backend is running an older version — restart python server.py to export .xlsx', 'error');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `proctorplus_backup_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('Excel backup (.xlsx) downloaded!', 'success');
   };
 
   const handleCreateQuiz = async (e: React.FormEvent) => {
@@ -472,6 +573,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     const res = await fetch('/api/instructor/quizzes', {
       method: 'POST',
       headers: headers(),
+      credentials: 'include',
       body: JSON.stringify({
         title: newTitle.trim(),
         description: newDesc.trim(),
@@ -503,34 +605,52 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
   const handleDeleteQuiz = async (quizId: number, title: string) => {
     if (!window.confirm(`Delete quiz "${title}" and all its questions & student results?`)) return;
+    const prevList = quizzes;
+    setQuizzes((list) => list.filter((q) => q.id !== quizId));
+    if (selectedQuizId === quizId) {
+      setSelectedQuizId(null);
+      setQuizDetails(null);
+      setMonitor(null);
+    }
     const res = await fetch(`/api/instructor/quizzes/${quizId}`, {
       method: 'DELETE',
       headers: headers(),
+      credentials: 'include',
     });
     if (res.ok) {
+      detailsCacheRef.current.delete(quizId);
+      monitorCacheRef.current.delete(quizId);
       notify('Quiz deleted', 'info');
-      if (selectedQuizId === quizId) {
-        setSelectedQuizId(null);
-        setQuizDetails(null);
-        setMonitor(null);
-      }
       await loadQuizzes();
     } else {
+      setQuizzes(prevList);
       notify('Failed to delete quiz', 'error');
     }
   };
 
   const handleSetStatus = async (status: QuizStatus) => {
     if (!selectedQuizId) return;
+    const prevDetails = quizDetails;
+    const prevQuizzes = quizzes;
+    // Optimistic UI update
+    if (quizDetails && quizDetails.quiz.id === selectedQuizId) {
+      setQuizDetails({ ...quizDetails, quiz: { ...quizDetails.quiz, status } });
+    }
+    setQuizzes((list) => list.map((q) => (q.id === selectedQuizId ? { ...q, status } : q)));
     const res = await fetch(`/api/instructor/quizzes/${selectedQuizId}/status`, {
       method: 'POST',
       headers: headers(),
+      credentials: 'include',
       body: JSON.stringify({ status }),
     });
     if (res.ok) {
       notify(`Quiz is now ${status.toUpperCase()}`, 'success');
       await loadQuizDetails(selectedQuizId);
       await loadQuizzes();
+    } else {
+      setQuizDetails(prevDetails);
+      setQuizzes(prevQuizzes);
+      notify('Failed to update quiz status', 'error');
     }
   };
 
@@ -540,6 +660,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     const res = await fetch(`/api/instructor/quizzes/${selectedQuizId}/questions`, {
       method: 'POST',
       headers: headers(),
+      credentials: 'include',
       body: JSON.stringify({
         prompt: qPrompt.trim(),
         options: opts.map((o) => o.trim()),
@@ -565,14 +686,25 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
   const handleDeleteQuestion = async (qId: number) => {
     if (!selectedQuizId) return;
+    const prevDetails = quizDetails;
+    if (quizDetails) {
+      setQuizDetails({
+        ...quizDetails,
+        questions: quizDetails.questions.filter((q) => q.id !== qId),
+      });
+    }
     const res = await fetch(`/api/instructor/questions/${qId}`, {
       method: 'DELETE',
       headers: headers(),
+      credentials: 'include',
     });
     if (res.ok) {
       notify('Question deleted', 'info');
       await loadQuizDetails(selectedQuizId);
       await loadQuizzes();
+    } else {
+      setQuizDetails(prevDetails);
+      notify('Failed to delete question', 'error');
     }
   };
 
@@ -583,6 +715,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       const res = await fetch(`/api/instructor/quizzes/${selectedQuizId}/questions`, {
         method: 'POST',
         headers: headers(),
+        credentials: 'include',
         body: JSON.stringify({ questions: parsed }),
       });
       const data = await res.json();
@@ -610,6 +743,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
         const res = await fetch(`/api/instructor/quizzes/${selectedQuizId}/import-file`, {
           method: 'POST',
           headers: headers(),
+          credentials: 'include',
           body: JSON.stringify({
             filename: selectedFile.name,
             content_base64: reader.result,
@@ -636,6 +770,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     const res = await fetch(`/api/instructor/attempts/${attemptId}/action`, {
       method: 'POST',
       headers: headers(),
+      credentials: 'include',
       body: JSON.stringify({ action }),
     });
     if (res.ok) {
@@ -650,6 +785,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     const res = await fetch(`/api/instructor/attempts/${attemptId}`, {
       method: 'DELETE',
       headers: headers(),
+      credentials: 'include',
     });
     if (res.ok) {
       notify(`Deleted ${name}'s attempt — they can now re-attempt`, 'success');
@@ -659,7 +795,10 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
   const handleExportCsv = async () => {
     if (!selectedQuizId || !quizDetails) return;
-    const res = await fetch(`/api/instructor/quizzes/${selectedQuizId}/export`, { headers: headers() });
+    const res = await fetch(`/api/instructor/quizzes/${selectedQuizId}/export`, {
+      headers: headers(),
+      credentials: 'include',
+    });
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -672,31 +811,29 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (curPw.trim() !== pin) {
-      notify('Current password is incorrect', 'error');
-      return;
-    }
     if (newPw.trim() !== confPw.trim()) {
       notify('New passwords do not match', 'error');
       return;
     }
-    const res = await fetch('/api/instructor/change-password', {
+    const res = await fetch('/api/auth/change-password', {
       method: 'POST',
       headers: headers(),
-      body: JSON.stringify({ new_password: newPw.trim() }),
+      credentials: 'include',
+      body: JSON.stringify({
+        current_password: curPw,
+        new_password: newPw.trim(),
+      }),
     });
     const data = await res.json();
     if (!res.ok) {
       notify(data.error || 'Could not update password', 'error');
       return;
     }
-    sessionStorage.setItem('pp_instructor_pin', newPw.trim());
-    setPin(newPw.trim());
     setCurPw('');
     setNewPw('');
     setConfPw('');
     setPwOpen(false);
-    notify('Instructor password updated!', 'success');
+    notify('Password updated securely with Argon2id!', 'success');
   };
 
   if (authChecking) {
@@ -704,94 +841,195 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
   }
 
   if (!authed) {
+    const previewRows = [
+      { name: 'Aarav Kulkarni', meta: 'DIV A · ROLL 04', status: 'CLEAN', risk: 0, v: 'live' as const },
+      { name: 'Sneha Patil', meta: 'DIV A · ROLL 17', status: 'EYE WARN', risk: 15, v: 'draft' as const },
+      { name: 'Rohan Deshmukh', meta: 'DIV B · ROLL 29', status: 'PHONE FLAG', risk: 65, v: 'danger' as const },
+    ];
     return (
-      <div className="mx-auto flex min-h-[calc(100vh-84px)] max-w-5xl items-center px-4 pb-24 pt-8 md:pb-12">
-        <div className="grid w-full grid-cols-1 items-stretch gap-6 md:grid-cols-2">
-          {/* Left Symmetric Education Showcase Card */}
+      <div className="mx-auto flex min-h-[calc(100vh-84px)] max-w-[1380px] items-center px-5 pb-16 pt-8 lg:px-8">
+        <div className="grid w-full grid-cols-1 items-stretch gap-8 lg:grid-cols-[1.22fr_450px] xl:gap-12">
+          {/* Left Command Desk Showcase */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22 }}
-            className="flex"
+            className="flex flex-col justify-between gap-6"
           >
-            <Card className="flex w-full flex-col justify-between gap-5 p-7 sm:p-8">
-              <div className="space-y-3 text-center">
-                <div className="flex justify-center gap-2">
-                  <Badge variant="cyan">
-                    <GraduationCap className="h-3.5 w-3.5" /> Educator Portal
-                  </Badge>
-                  <Badge variant="live">
-                    <Shield className="h-3.5 w-3.5" /> Proctored
-                  </Badge>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="cyan">
+                  <GraduationCap className="h-3.5 w-3.5" /> Educator &amp; Admin Portal
+                </Badge>
+                <Badge variant="live">
+                  <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
+                  Isolated Workspaces
+                </Badge>
+              </div>
+              <h1 className="fluid-h1 font-display font-extrabold text-fg">
+                Your private desk for{' '}
+                <span className="text-primary">live, fair exams.</span>
+              </h1>
+              <p className="max-w-xl text-sm leading-relaxed text-muted sm:text-base">
+                Every instructor gets a dedicated workspace so tests never collide. Track
+                risk-ranked rosters, review high-clarity flagged snapshots, and export graded
+                CSV reports in seconds.
+              </p>
+            </div>
+
+            {/* Realistic Mini Console Preview */}
+            <Card className="glass-panel space-y-4 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+                <div className="flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-primary" />
+                  <span className="font-display text-sm font-extrabold text-fg">
+                    Live Monitor Preview
+                  </span>
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
-                  Built for <span className="text-primary">Fair Classroom</span> Assessments
-                </h1>
-                <p className="mx-auto max-w-sm text-sm text-muted">
-                  Create quizzes, monitor active sessions live, and review class performance with zero clutter.
-                </p>
+                <span className="font-mono text-[11px] text-muted">
+                  Sample Roster · 3 Active
+                </span>
               </div>
 
-              <EducationIllustration />
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-xl border border-hairline bg-surface-low p-3">
+                  <span className="block font-mono text-lg font-extrabold text-fg">28</span>
+                  <span className="text-[11px] text-muted">Active Students</span>
+                </div>
+                <div className="rounded-xl border border-hairline bg-surface-low p-3">
+                  <span className="block font-mono text-lg font-extrabold text-success">92%</span>
+                  <span className="text-[11px] text-muted">Clean Sessions</span>
+                </div>
+                <div className="rounded-xl border border-hairline bg-surface-low p-3">
+                  <span className="block font-mono text-lg font-extrabold text-warning">2</span>
+                  <span className="text-[11px] text-muted">Need Review</span>
+                </div>
+              </div>
 
-              <div className="grid grid-cols-3 gap-2 border-t border-hairline pt-4 text-center">
-                <div>
-                  <span className="block font-mono text-sm font-bold text-primary">DOCX</span>
-                  <span className="text-[11px] text-muted">Bulk Import</span>
-                </div>
-                <div className="border-x border-hairline">
-                  <span className="block font-mono text-sm font-bold text-secondary">0–100</span>
-                  <span className="text-[11px] text-muted">Risk Score</span>
-                </div>
-                <div>
-                  <span className="block font-mono text-sm font-bold text-fg">CSV</span>
-                  <span className="text-[11px] text-muted">Instant Export</span>
-                </div>
+              <div className="space-y-2">
+                {previewRows.map((row) => (
+                  <div
+                    key={row.name}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-surface-low px-3.5 py-2.5 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-fg">{row.name}</div>
+                      <div className="font-mono text-[10px] text-muted">{row.meta}</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] text-muted">
+                        Risk {row.risk}
+                      </span>
+                      <Badge variant={row.v}>{row.status}</Badge>
+                    </div>
+                  </div>
+                ))}
               </div>
             </Card>
+
+            {/* Feature Strip */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-hairline bg-surface-card/75 p-4">
+                <Users className="mb-2 h-4 w-4 text-primary" />
+                <div className="text-xs font-extrabold text-fg">Per-Instructor Panels</div>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Separate logins so quizzes never mix across teachers.
+                </p>
+              </div>
+              <div className="rounded-xl border border-hairline bg-surface-card/75 p-4">
+                <FileSpreadsheet className="mb-2 h-4 w-4 text-primary" />
+                <div className="text-xs font-extrabold text-fg">DOCX · XLSX · CSV</div>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Bulk-import questions and export graded sheets in one click.
+                </p>
+              </div>
+              <div className="rounded-xl border border-hairline bg-surface-card/75 p-4">
+                <Download className="mb-2 h-4 w-4 text-primary" />
+                <div className="text-xs font-extrabold text-fg">Automated Backups</div>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Super Admins can download full JSON snapshots anytime.
+                </p>
+              </div>
+            </div>
           </motion.div>
 
-          {/* Right Symmetric Login Card */}
+          {/* Right Sign-In Card */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22, delay: 0.04 }}
             className="flex"
           >
-            <Card className="flex w-full flex-col justify-center p-7 sm:p-8">
-              <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-xl border border-hairline bg-surface-low text-primary">
-                <KeyRound className="h-5 w-5" />
+            <Card className="glass-panel flex w-full flex-col justify-center gap-6 p-7 sm:p-9">
+              <div className="space-y-3 text-center">
+                <img
+                  src="/proctorplus.jpg"
+                  alt="ProctorPlus"
+                  className="mx-auto h-14 w-14 rounded-2xl border border-hairline object-cover"
+                />
+                <div>
+                  <h2 className="font-display text-2xl font-extrabold text-fg">
+                    Staff Sign In
+                  </h2>
+                  <p className="mt-1 text-sm text-muted">
+                    Enter your instructor or super admin credentials to continue.
+                  </p>
+                </div>
               </div>
-              <div className="text-center">
-                <h2 className="font-display text-2xl font-extrabold text-fg">
-                  Enter Instructor Password
-                </h2>
-                <p className="mt-1.5 mb-6 text-sm text-muted">
-                  Default PIN is{' '}
-                  <code className="rounded border border-hairline bg-surface-low px-1.5 py-0.5 font-mono text-fg">
-                    1234
-                  </code>
-                  . You can change it anytime inside the dashboard.
-                </p>
-              </div>
+
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-muted">
-                    Access Password / PIN
+                  <label htmlFor="staffUsername" className="mb-1.5 block text-xs font-semibold text-muted">
+                    Username or Email
                   </label>
                   <Input
-                    type="password"
-                    value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value)}
+                    id="staffUsername"
+                    type="text"
+                    autoComplete="username"
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    placeholder="you@college.edu"
                     required
                     disabled={submittingLogin}
-                    className="h-12 text-center font-mono text-lg tracking-widest"
+                    className="h-11"
                   />
                 </div>
+                <div>
+                  <label htmlFor="staffPassword" className="mb-1.5 block text-xs font-semibold text-muted">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Input
+                      id="staffPassword"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="••••••••"
+                      required
+                      disabled={submittingLogin}
+                      className="h-11 pr-11"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-fg"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
                 <Button type="submit" size="lg" disabled={submittingLogin}>
-                  {submittingLogin ? 'Unlocking...' : 'Unlock Console'}
+                  {submittingLogin ? 'Signing in...' : 'Sign In to Console'}
                 </Button>
               </form>
+
+              <div className="grid grid-cols-3 gap-2 border-t border-hairline pt-4 text-center font-mono text-[10px] font-bold uppercase tracking-wider text-muted">
+                <span>Argon2id</span>
+                <span className="border-x border-hairline">HttpOnly</span>
+                <span>Rate-Limited</span>
+              </div>
             </Card>
           </motion.div>
         </div>
@@ -812,22 +1050,48 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
     <div className="mx-auto max-w-[1600px] space-y-5 px-4 pb-24 pt-6 md:pb-16">
       {/* Top Bar */}
       <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <div>
-          <h2 className="font-display text-xl font-extrabold text-fg">Instructor Command Center</h2>
-          <p className="mt-0.5 text-xs text-muted">
-            Students (Phones &amp; Laptops) join at:{' '}
-            <code className="font-mono font-bold text-secondary">{joinBaseUrl}/</code>
-          </p>
+        <div className="flex items-center gap-3">
+          <img
+            src="/proctorplus.jpg"
+            alt="ProctorPlus logo"
+            className="h-10 w-10 rounded-xl border border-hairline object-cover"
+          />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-xl font-extrabold text-fg">
+                {isSuperAdmin ? 'Super Admin Command Center' : `${user?.display_name}'s Console`}
+              </h2>
+              <Badge variant={isSuperAdmin ? 'cyan' : 'info'}>
+                {isSuperAdmin ? 'SUPER ADMIN' : 'INSTRUCTOR'}
+              </Badge>
+            </div>
+            <p className="mt-0.5 text-xs text-muted">
+              Manage quizzes, live proctoring, and student results
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" /> New Quiz
           </Button>
-          <Button variant="ghost" onClick={() => setPwOpen(true)}>
-            <KeyRound className="h-4 w-4" /> Change Password
-          </Button>
-          <Button variant="ghost" onClick={handleLogout}>
-            <Lock className="h-4 w-4" /> Lock
+          {isSuperAdmin && (
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setAdminOpen(true);
+                  loadInstructors();
+                }}
+              >
+                <Users className="h-4 w-4 text-primary" /> Instructors
+              </Button>
+              <Button variant="ghost" onClick={handleDownloadBackup}>
+                <Download className="h-4 w-4" /> Backup
+              </Button>
+            </>
+          )}
+          <Button variant="ghost" onClick={() => setSettingsOpen(true)}>
+            <Settings className="h-4 w-4" /> Settings
           </Button>
         </div>
       </Card>
@@ -884,6 +1148,11 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
                     </div>
                   </div>
                   <div className="text-sm font-bold text-fg">{q.title}</div>
+                  {isSuperAdmin && q.owner_name && (
+                    <div className="mt-0.5 font-mono text-[10px] text-primary">
+                      Owner: {q.owner_name}
+                    </div>
+                  )}
                   <div className="mt-1 text-xs text-muted">
                     {q.question_count ?? 0} Qs · {q.attempt_count ?? 0} students ·{' '}
                     {q.violation_count ?? 0} alerts
@@ -1671,12 +1940,12 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
       <Modal
         open={pwOpen}
         onClose={() => setPwOpen(false)}
-        title="Change Instructor Password"
+        title="Change Account Password"
       >
         <form onSubmit={handleChangePassword} className="space-y-3.5">
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">
-              Current Password / PIN
+              Current Password
             </label>
             <Input
               type="password"
@@ -1687,11 +1956,11 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">
-              New Password / PIN (min 3 chars)
+              New Password (min 6 chars)
             </label>
             <Input
               type="password"
-              minLength={3}
+              minLength={6}
               value={newPw}
               onChange={(e) => setNewPw(e.target.value)}
               required
@@ -1703,7 +1972,7 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
             </label>
             <Input
               type="password"
-              minLength={3}
+              minLength={6}
               value={confPw}
               onChange={(e) => setConfPw(e.target.value)}
               required
@@ -1814,6 +2083,156 @@ export const InstructorConsole: React.FC<Props> = ({ notify }) => {
             <p className="text-center font-mono text-xs text-muted">{snapshotPreview.caption}</p>
           </div>
         )}
+      </Modal>
+
+      {/* SUPER ADMIN: MANAGE INSTRUCTORS MODAL */}
+      <Modal
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        title="Manage Instructors & Accounts"
+        maxWidth="max-w-2xl"
+      >
+        <div className="space-y-5">
+          <form onSubmit={handleCreateInstructor} className="rounded-xl border border-hairline bg-surface-low p-4 space-y-3">
+            <h4 className="font-display text-sm font-bold text-fg">Add New Instructor</h4>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <Input
+                placeholder="Full Name"
+                value={newInstName}
+                onChange={(e) => setNewInstName(e.target.value)}
+                required
+              />
+              <Input
+                placeholder="Username / Email"
+                value={newInstUser}
+                onChange={(e) => setNewInstUser(e.target.value)}
+                required
+              />
+              <Input
+                type="password"
+                minLength={6}
+                placeholder="Password (min 6)"
+                value={newInstPass}
+                onChange={(e) => setNewInstPass(e.target.value)}
+                required
+              />
+            </div>
+            <Button type="submit" size="sm">
+              <Plus className="h-3.5 w-3.5" /> Create Instructor Account
+            </Button>
+          </form>
+
+          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+            {loadingInstructors ? (
+              <>
+                <SkeletonBlock className="h-14 w-full rounded-xl" />
+                <SkeletonBlock className="h-14 w-full rounded-xl" />
+              </>
+            ) : instructors.length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted">
+                No instructor accounts yet. Add one above to give them an isolated quiz panel.
+              </p>
+            ) : (
+              instructors.map((inst) => (
+                <div
+                  key={inst.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-low px-4 py-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-fg">{inst.display_name}</span>
+                      <Badge variant={inst.role === 'super_admin' ? 'cyan' : 'info'}>
+                        {inst.role === 'super_admin' ? 'ADMIN' : 'INSTRUCTOR'}
+                      </Badge>
+                    </div>
+                    <div className="font-mono text-[11px] text-muted">
+                      {inst.username} · {inst.quiz_count ?? 0} quizzes · {inst.student_count ?? 0} students
+                    </div>
+                  </div>
+                  {inst.role !== 'super_admin' && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => handleDeleteInstructor(inst.id, inst.display_name)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Remove
+                    </Button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* INSTRUCTOR SETTINGS MODAL (Theme, Account, Join URL, Password, Sign Out) */}
+      <Modal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Settings"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          {/* Account & Student Join URL */}
+          <div className="rounded-xl border border-hairline bg-surface-low p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                Signed In Account
+              </span>
+              <Badge variant={isSuperAdmin ? 'cyan' : 'info'}>
+                {isSuperAdmin ? 'SUPER ADMIN' : 'INSTRUCTOR'}
+              </Badge>
+            </div>
+            <div className="text-sm font-bold text-fg">{user?.username}</div>
+          </div>
+
+          {/* Appearance */}
+          {onToggleTheme && (
+            <div className="flex items-center justify-between rounded-xl border border-hairline bg-surface-low px-4 py-3">
+              <div>
+                <div className="text-sm font-bold text-fg">Appearance</div>
+                <div className="text-xs text-muted">
+                  Currently using {isDark ? 'Dark' : 'Light'} mode
+                </div>
+              </div>
+              <Button type="button" variant="ghost" size="sm" onClick={onToggleTheme}>
+                {isDark ? (
+                  <>
+                    <Sun className="h-4 w-4 text-primary" /> Light
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-4 w-4 text-primary" /> Dark
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
+
+          {/* Security & Sign Out */}
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setSettingsOpen(false);
+                setPwOpen(true);
+              }}
+            >
+              <KeyRound className="h-4 w-4" /> Password
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                setSettingsOpen(false);
+                handleLogout();
+              }}
+            >
+              <Lock className="h-4 w-4" /> Sign Out
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       {/* QR JOIN MODAL */}

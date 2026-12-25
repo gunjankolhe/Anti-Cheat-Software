@@ -24,7 +24,7 @@ function applyTheme(theme: ThemeMode) {
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', theme === 'dark' ? '#110D0A' : '#FFF8F5');
+    meta.setAttribute('content', theme === 'dark' ? '#16110D' : '#FAF5F0');
   }
   try {
     localStorage.setItem(STORAGE_KEY, theme);

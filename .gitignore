@@ -11,6 +11,7 @@ __pycache__/
 .env.local
 .env.*.local
 *.db
+backups/
 
 # Archives & Scripts
 *.zip
@@ -20,3 +21,6 @@ __pycache__/
 ~$*.docx
 ~$*.xlsx
 
+
+.vercel
+.env*

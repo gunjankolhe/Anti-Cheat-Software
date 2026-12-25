@@ -93,16 +93,21 @@ const OBJECT_MODEL =
 export function captureVideoSnapshot(video: HTMLVideoElement | null): string {
   if (!video || video.readyState < 2 || !video.videoWidth) return '';
   try {
-    const w = 240;
-    const h = Math.round((video.videoHeight / video.videoWidth) * w) || 180;
+    const w = Math.min(640, Math.max(480, video.videoWidth));
+    const h = Math.round((video.videoHeight / video.videoWidth) * w) || 360;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(video, 0, 0, w, h);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.58);
-    return dataUrl.length < 85000 ? dataUrl : '';
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+    if (dataUrl.length >= 175000) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    }
+    return dataUrl.length < 175000 ? dataUrl : '';
   } catch {
     return '';
   }
@@ -115,8 +120,8 @@ export async function requestCameraStream(): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({
     video: {
       facingMode: 'user',
-      width: { ideal: 320, max: 640 },
-      height: { ideal: 240, max: 480 },
+      width: { ideal: 640, max: 1280 },
+      height: { ideal: 480, max: 720 },
     },
     audio: false,
   });

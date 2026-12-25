@@ -9,7 +9,25 @@ import os
 import secrets
 import sqlite3
 import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    from argon2 import PasswordHasher, Type as Argon2Type
+    from argon2.exceptions import VerifyMismatchError, InvalidHashError
+    _ARGON2 = PasswordHasher(
+        time_cost=2,
+        memory_cost=19456,  # OWASP recommended 19 MiB for serverless-friendly Argon2id
+        parallelism=1,
+        hash_len=32,
+        salt_len=16,
+        type=Argon2Type.ID,
+    )
+except ImportError:
+    _ARGON2 = None
+    VerifyMismatchError = Exception
+    InvalidHashError = Exception
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV") or not os.access(BASE_DIR, os.W_OK))
@@ -25,14 +43,27 @@ def is_local_dev() -> bool:
 
 
 def hash_pin(pin: str) -> str:
+    if _ARGON2 is not None:
+        return _ARGON2.hash(pin)
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, 120_000)
     return f"pbkdf2_sha256${salt.hex()}${digest.hex()}"
 
 
+def hash_password(password: str) -> str:
+    return hash_pin(password)
+
+
 def verify_pin_hash(candidate: str, stored: str) -> bool:
     if not candidate or not stored:
         return False
+    if stored.startswith("$argon2"):
+        if _ARGON2 is None:
+            return False
+        try:
+            return bool(_ARGON2.verify(stored, candidate))
+        except (VerifyMismatchError, InvalidHashError, ValueError):
+            return False
     if stored.startswith("pbkdf2_sha256$"):
         parts = stored.split("$", 2)
         if len(parts) != 3:
@@ -46,6 +77,21 @@ def verify_pin_hash(candidate: str, stored: str) -> bool:
         actual = hashlib.pbkdf2_hmac("sha256", candidate.encode("utf-8"), salt, 120_000)
         return hmac.compare_digest(actual, expected)
     return hmac.compare_digest(candidate.encode("utf-8"), stored.encode("utf-8"))
+
+
+def verify_password(candidate: str, stored: str) -> bool:
+    return verify_pin_hash(candidate, stored)
+
+
+def needs_rehash(stored: str) -> bool:
+    if _ARGON2 is None:
+        return False
+    if not stored.startswith("$argon2id$"):
+        return True
+    try:
+        return _ARGON2.check_needs_rehash(stored)
+    except Exception:
+        return False
 
 
 def get_database_url() -> str:
@@ -219,14 +265,15 @@ def init_db(seed_fn=None) -> None:
         cur = get_cursor()
         if is_postgres():
             # Fast lock-free check: if schema & latest columns already exist, skip DDL completely
-            t_ok = cur.execute("SELECT to_regclass('public.settings') AS t").fetchone()
+            t_ok = cur.execute("SELECT to_regclass('public.users') AS t").fetchone()
+            s_ok = cur.execute("SELECT to_regclass('public.sessions') AS t").fetchone()
             c_ok = cur.execute(
-                "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'quizzes' AND column_name = 'camera_proctoring'"
+                "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'quizzes' AND column_name = 'owner_id'"
             ).fetchone()
             v_ok = cur.execute(
                 "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'violations' AND column_name = 'snapshot_data'"
             ).fetchone()
-            if t_ok and t_ok.get("t") and c_ok and v_ok:
+            if t_ok and t_ok.get("t") and s_ok and s_ok.get("t") and c_ok and v_ok:
                 commit()
                 _DB_INITIALIZED = True
                 return
@@ -312,9 +359,27 @@ def init_db(seed_fn=None) -> None:
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS users (
+                    id SERIAL PRIMARY KEY,
+                    username TEXT NOT NULL UNIQUE,
+                    display_name TEXT NOT NULL DEFAULT '',
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'instructor',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires_at DOUBLE PRECISION NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             # Ensure new columns exist on already-provisioned PostgreSQL databases (e.g. Supabase)
+            cur.execute("ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS owner_id INTEGER")
             cur.execute(
                 "ALTER TABLE answers ADD COLUMN IF NOT EXISTS response_seconds INTEGER NOT NULL DEFAULT 0"
             )
@@ -418,6 +483,24 @@ def init_db(seed_fn=None) -> None:
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    display_name TEXT NOT NULL DEFAULT '',
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'instructor',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    expires_at REAL NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
                 """
             )
             existing_cols = {
@@ -447,6 +530,8 @@ def init_db(seed_fn=None) -> None:
                 cur.execute("ALTER TABLE quizzes ADD COLUMN disable_backtracking INTEGER NOT NULL DEFAULT 0")
             if "camera_proctoring" not in quiz_cols:
                 cur.execute("ALTER TABLE quizzes ADD COLUMN camera_proctoring INTEGER NOT NULL DEFAULT 0")
+            if "owner_id" not in quiz_cols:
+                cur.execute("ALTER TABLE quizzes ADD COLUMN owner_id INTEGER")
 
             viol_cols = {
                 row["name"] for row in cur.execute("PRAGMA table_info(violations)").fetchall()
@@ -457,36 +542,46 @@ def init_db(seed_fn=None) -> None:
         # Create indexes on session, quiz, and join-code columns (both SQLite & PostgreSQL)
         for idx_sql in (
             "CREATE INDEX IF NOT EXISTS idx_quizzes_join_code ON quizzes(join_code)",
+            "CREATE INDEX IF NOT EXISTS idx_quizzes_owner_id ON quizzes(owner_id)",
             "CREATE INDEX IF NOT EXISTS idx_questions_quiz_id ON questions(quiz_id)",
             "CREATE INDEX IF NOT EXISTS idx_attempts_session_token ON attempts(session_token)",
             "CREATE INDEX IF NOT EXISTS idx_attempts_quiz_id ON attempts(quiz_id)",
             "CREATE INDEX IF NOT EXISTS idx_answers_attempt_id ON answers(attempt_id)",
             "CREATE INDEX IF NOT EXISTS idx_violations_quiz_id ON violations(quiz_id)",
             "CREATE INDEX IF NOT EXISTS idx_violations_attempt_id ON violations(attempt_id)",
+            "CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)",
+            "CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)",
         ):
             cur.execute(idx_sql)
 
-        env_pin = (os.environ.get("INSTRUCTOR_PIN") or "").strip()
-        pin_row = cur.execute("SELECT value FROM settings WHERE key = 'instructor_pin'").fetchone()
-        if not pin_row:
-            initial_pin = env_pin or ("1234" if is_local_dev() else "")
-            if initial_pin:
-                cur.execute(
-                    "INSERT INTO settings (key, value) VALUES ('instructor_pin', ?)",
-                    (hash_pin(initial_pin),),
-                )
-        elif not str(pin_row["value"]).startswith("pbkdf2_sha256$"):
-            # Upgrade legacy plaintext PIN in existing SQLite DB to salted PBKDF2 hash
-            cur.execute(
-                "UPDATE settings SET value = ? WHERE key = 'instructor_pin'",
-                (hash_pin(str(pin_row["value"])),),
+        sa_username = (os.environ.get("SUPER_ADMIN_USERNAME") or "gunjankolhe.contact@gmail.com").strip().lower()
+        sa_password = (os.environ.get("SUPER_ADMIN_PASSWORD") or "gunjandev1980").strip()
+        sa_row = cur.execute("SELECT id, password_hash FROM users WHERE LOWER(username) = LOWER(?)", (sa_username,)).fetchone()
+        if not sa_row:
+            sa_id = insert_returning_id(
+                cur,
+                """
+                INSERT INTO users (username, display_name, password_hash, role, is_active, created_at)
+                VALUES (?, ?, ?, 'super_admin', 1, ?)
+                """,
+                (sa_username, "Gunjan Kolhe", hash_password(sa_password), datetime.now(timezone.utc).isoformat()),
             )
+        else:
+            sa_id = int(sa_row["id"])
+            if needs_rehash(str(sa_row["password_hash"])):
+                cur.execute(
+                    "UPDATE users SET password_hash = ? WHERE id = ?",
+                    (hash_password(sa_password), sa_id),
+                )
+
+        cur.execute("UPDATE quizzes SET owner_id = ? WHERE owner_id IS NULL", (sa_id,))
+        cur.execute("DELETE FROM sessions WHERE expires_at < ?", (time.time(),))
 
         commit()
 
         cnt_row = cur.execute("SELECT COUNT(*) AS cnt FROM quizzes").fetchone()
         if cnt_row and int(cnt_row["cnt"]) == 0 and seed_fn is not None:
-            seed_fn(cur)
+            seed_fn(cur, sa_id)
             commit()
 
         _DB_INITIALIZED = True

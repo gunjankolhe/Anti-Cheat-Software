@@ -8,6 +8,7 @@ import {
   CameraOff,
   CheckCircle2,
   Clock,
+  Eye,
   Lock,
   Mic,
   MicOff,
@@ -38,14 +39,12 @@ import {
 } from '@/lib/audioProctor';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
 import {
-  HeroFallback,
   LazyThreeWrapper,
   ResultBadgeFallback,
 } from '@/components/three/ThreeGuard';
 import { cn } from '@/lib/utils';
 import type { Question, Quiz, AttemptInfo, StudentAttemptPayload } from '@/types';
 
-const HeroScene = React.lazy(() => import('@/components/three/HeroScene'));
 const ResultBadge3D = React.lazy(() => import('@/components/three/ResultBadge3D'));
 
 type StudentScreen = 'join' | 'briefing' | 'exam' | 'result';
@@ -148,7 +147,7 @@ export const StudentPortal: React.FC<Props> = ({
   }, [currentIndex, screen]);
 
   useEffect(() => {
-    onExamModeChange(screen === 'exam');
+    onExamModeChange(screen !== 'join');
   }, [screen, onExamModeChange]);
 
   const stopProctoring = useCallback(() => {
@@ -750,16 +749,57 @@ export const StudentPortal: React.FC<Props> = ({
                 </span>
               </h1>
               <p className="max-w-xl text-sm text-muted sm:text-base">
-                ProctorPulse locks sessions to a single device, monitors tab switching, fullscreen
+                ProctorPlus locks sessions to a single device, monitors tab switching, fullscreen
                 exits, split-screen resizing, and computes a real-time 0–100 Integrity Risk Score
                 for instructors.
               </p>
 
-              {/* Lazy-loaded 3D Hero Canvas (desktop rich, mobile simplified, CSS/SVG fallback) */}
-              <div className="h-52 w-full sm:h-64 lg:h-72">
-                <LazyThreeWrapper fallback={<HeroFallback />}>
-                  <HeroScene />
-                </LazyThreeWrapper>
+              {/* Compact Quick Exam Readiness Checklist (no 3D element) */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex items-start gap-3 rounded-xl border border-hairline bg-surface-card/80 p-4 backdrop-blur-sm">
+                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-hairline bg-surface-low text-primary">
+                    <Lock className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-fg">Single-Device Lock</div>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Each attempt binds to this browser to prevent shared logins.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 rounded-xl border border-hairline bg-surface-card/80 p-4 backdrop-blur-sm">
+                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-hairline bg-surface-low text-primary">
+                    <Eye className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-fg">Warn-Before-Strike</div>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Clear countdown warnings appear before any AI strike is logged.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 rounded-xl border border-hairline bg-surface-card/80 p-4 backdrop-blur-sm">
+                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-hairline bg-surface-low text-primary">
+                    <Mic className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-fg">EN · HI · MR Ready</div>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Supports voice checks in English, Hindi, and Marathi when enabled.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 rounded-xl border border-hairline bg-surface-card/80 p-4 backdrop-blur-sm">
+                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-hairline bg-surface-low text-primary">
+                    <CheckCircle2 className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-fg">Instant Feedback</div>
+                    <p className="mt-0.5 text-xs text-muted">
+                      See your score, accuracy, and explanations right after submitting.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
 
