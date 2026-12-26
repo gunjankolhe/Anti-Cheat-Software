@@ -1430,6 +1430,10 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     self.send_json({"error": "This quiz session has already ended."}, status=403)
                     return
 
+                if not avatar_data:
+                    self.send_json({"error": "Profile photo is required to join the quiz."}, status=400)
+                    return
+
                 questions = cur.execute(
                     "SELECT * FROM questions WHERE quiz_id = ? ORDER BY order_index ASC, id ASC",
                     (quiz["id"],),

@@ -82,6 +82,7 @@ export const StudentPortal: React.FC<Props> = ({
   const [batch, setBatch] = useState('');
   const [rollNo, setRollNo] = useState('');
   const [avatarData, setAvatarData] = useState('');
+  const [avatarError, setAvatarError] = useState(false);
   const [joining, setJoining] = useState(false);
 
   const [sessionToken, setSessionToken] = useState<string | null>(null);
@@ -527,6 +528,7 @@ export const StudentPortal: React.FC<Props> = ({
         const sy = (img.height - minSide) / 2;
         ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
         setAvatarData(canvas.toDataURL('image/jpeg', 0.78));
+        setAvatarError(false);
       };
       img.src = String(reader.result);
     };
@@ -535,6 +537,12 @@ export const StudentPortal: React.FC<Props> = ({
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!avatarData) {
+      setAvatarError(true);
+      notify('Please upload a profile photo to continue.', 'error');
+      return;
+    }
+    setAvatarError(false);
     setJoining(true);
     try {
       const res = await fetch('/api/student/join', {
@@ -839,11 +847,23 @@ export const StudentPortal: React.FC<Props> = ({
               </p>
 
               <form onSubmit={handleJoin} className="space-y-4">
-                {/* Optional Profile Photo */}
-                <div className="flex items-center gap-4 rounded-xl border border-dashed border-hairline bg-surface-low p-3">
+                {/* Required Profile Photo */}
+                <div
+                  className={cn(
+                    'flex items-center gap-4 rounded-xl border border-dashed p-3 transition-colors',
+                    avatarError && !avatarData
+                      ? 'border-danger bg-danger-container/20'
+                      : 'border-hairline bg-surface-low'
+                  )}
+                >
                   <label
                     htmlFor="avatarInput"
-                    className="grid h-14 w-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border-2 border-primary/50 bg-surface-hover text-primary"
+                    className={cn(
+                      'grid h-14 w-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border-2 bg-surface-hover',
+                      avatarError && !avatarData
+                        ? 'border-danger text-danger'
+                        : 'border-primary/50 text-primary'
+                    )}
                   >
                     {avatarData ? (
                       <img src={avatarData} alt="Avatar" className="h-full w-full object-cover" />
@@ -857,20 +877,31 @@ export const StudentPortal: React.FC<Props> = ({
                       className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-hairline bg-surface-card px-3 text-xs font-semibold text-fg hover:bg-surface-hover"
                     >
                       <Camera className="h-3.5 w-3.5" />
-                      Upload Photo (Optional)
+                      {avatarData ? 'Change Photo' : 'Upload Photo (Required)'}
+                      {!avatarData && <span className="text-danger">*</span>}
                     </label>
                     {avatarData && (
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => setAvatarData('')}
+                        onClick={() => {
+                          setAvatarData('');
+                          setAvatarError(true);
+                        }}
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Remove
                       </Button>
                     )}
-                    <p className="w-full text-xs text-muted">
-                      Shown on your instructor&apos;s live roster
+                    <p
+                      className={cn(
+                        'w-full text-xs',
+                        avatarError && !avatarData ? 'font-medium text-danger' : 'text-muted'
+                      )}
+                    >
+                      {avatarError && !avatarData
+                        ? 'Profile photo is required before you can continue.'
+                        : "Required · Shown on your instructor's live roster"}
                     </p>
                   </div>
                   <input
