@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  FileText,
   GraduationCap,
   KeyRound,
   Lock,
@@ -30,9 +31,18 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Badge, Button, Card, Input, Modal, Textarea } from '@/components/ui/primitives';
+import { ReportCardView } from '@/components/ReportCard';
 import { generateQrSvg } from '@/lib/qr';
 import { cn } from '@/lib/utils';
-import type { AttemptInfo, AuthUser, MonitorData, Question, Quiz, QuizStatus } from '@/types';
+import type {
+  AttemptInfo,
+  AuthUser,
+  MonitorData,
+  Question,
+  Quiz,
+  QuizStatus,
+  StudentAttemptPayload,
+} from '@/types';
 
 interface Props {
   notify: (msg: string, type?: 'info' | 'success' | 'error') => void;
@@ -255,6 +265,9 @@ export const InstructorConsole: React.FC<Props> = ({
   const [pwOpen, setPwOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [timelineAttempt, setTimelineAttempt] = useState<AttemptInfo | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportData, setReportData] = useState<StudentAttemptPayload | null>(null);
 
   // Create Quiz form
   const [newTitle, setNewTitle] = useState('');
@@ -790,6 +803,29 @@ export const InstructorConsole: React.FC<Props> = ({
     if (res.ok) {
       notify(`Deleted ${name}'s attempt — they can now re-attempt`, 'success');
       refreshMonitor(selectedQuizId);
+    }
+  };
+
+  const handleOpenReportCard = async (attemptId: number) => {
+    setReportOpen(true);
+    setReportLoading(true);
+    setReportData(null);
+    try {
+      const res = await fetch(`/api/instructor/attempts/${attemptId}/report-card`, {
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        notify('Could not load student report card', 'error');
+        setReportOpen(false);
+        return;
+      }
+      const data: StudentAttemptPayload = await res.json();
+      setReportData(data);
+    } catch {
+      notify('Network error loading report card', 'error');
+      setReportOpen(false);
+    } finally {
+      setReportLoading(false);
     }
   };
 
@@ -1455,6 +1491,13 @@ export const InstructorConsole: React.FC<Props> = ({
                                             </Button>
                                           </>
                                         )}
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          onClick={() => handleOpenReportCard(a.id)}
+                                        >
+                                          <FileText className="h-3 w-3" /> Report
+                                        </Button>
                                         <Button
                                           size="sm"
                                           variant="ghost"
@@ -2233,6 +2276,42 @@ export const InstructorConsole: React.FC<Props> = ({
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* INDIVIDUAL STUDENT REPORT CARD MODAL */}
+      <Modal
+        open={reportOpen}
+        onClose={() => {
+          setReportOpen(false);
+          setReportData(null);
+        }}
+        title="Individual Student Report Card"
+        maxWidth="max-w-3xl"
+      >
+        {reportLoading ? (
+          <div className="space-y-3 py-4">
+            <SkeletonBlock className="h-14 w-full rounded-xl" />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <SkeletonBlock className="h-20 w-full rounded-xl" />
+              <SkeletonBlock className="h-20 w-full rounded-xl" />
+              <SkeletonBlock className="h-20 w-full rounded-xl" />
+              <SkeletonBlock className="h-20 w-full rounded-xl" />
+            </div>
+            <SkeletonBlock className="h-32 w-full rounded-xl" />
+          </div>
+        ) : reportData && reportData.report_card ? (
+          <div className="max-h-[75vh] overflow-y-auto pr-1">
+            <ReportCardView
+              attempt={reportData.attempt}
+              quiz={reportData.quiz}
+              questions={reportData.questions}
+              report={reportData.report_card}
+              compact
+            />
+          </div>
+        ) : (
+          <p className="py-6 text-center text-sm text-muted">Report card data unavailable.</p>
+        )}
       </Modal>
 
       {/* QR JOIN MODAL */}

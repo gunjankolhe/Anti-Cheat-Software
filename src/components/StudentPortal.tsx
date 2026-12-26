@@ -17,7 +17,6 @@ import {
   Trash2,
   User,
   Video,
-  XCircle,
 } from 'lucide-react';
 import {
   requestCameraStream,
@@ -38,14 +37,9 @@ import {
   type SpeechLang,
 } from '@/lib/audioProctor';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
-import {
-  LazyThreeWrapper,
-  ResultBadgeFallback,
-} from '@/components/three/ThreeGuard';
+import { ReportCardView } from '@/components/ReportCard';
 import { cn } from '@/lib/utils';
-import type { Question, Quiz, AttemptInfo, StudentAttemptPayload } from '@/types';
-
-const ResultBadge3D = React.lazy(() => import('@/components/three/ResultBadge3D'));
+import type { Question, Quiz, AttemptInfo, ReportCardData, StudentAttemptPayload } from '@/types';
 
 type StudentScreen = 'join' | 'briefing' | 'exam' | 'result';
 
@@ -94,6 +88,9 @@ export const StudentPortal: React.FC<Props> = ({
   const [attempt, setAttempt] = useState<AttemptInfo | null>(null);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [resultsReleased, setResultsReleased] = useState(false);
+  const [reportCard, setReportCard] = useState<ReportCardData | null>(null);
+  const [checkingRelease, setCheckingRelease] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [questionRemaining, setQuestionRemaining] = useState(0);
@@ -199,6 +196,8 @@ export const StudentPortal: React.FC<Props> = ({
       setAttempt(data.attempt);
       setQuiz(data.quiz);
       setQuestions(data.questions);
+      setResultsReleased(Boolean(data.results_released));
+      setReportCard(data.report_card ?? null);
       setCurrentIndex(
         Math.min(data.attempt.current_question_index || 0, Math.max(0, data.questions.length - 1))
       );
@@ -700,7 +699,33 @@ export const StudentPortal: React.FC<Props> = ({
     setAttempt(null);
     setQuiz(null);
     setQuestions([]);
+    setResultsReleased(false);
+    setReportCard(null);
     setScreen('join');
+  };
+
+  const checkIfResultsReleased = async () => {
+    const tok = sessionTokenRef.current;
+    if (!tok) return;
+    setCheckingRelease(true);
+    try {
+      const res = await fetch('/api/student/attempt', {
+        headers: { 'X-Session-Token': tok },
+      });
+      if (res.ok) {
+        const data: StudentAttemptPayload = await res.json();
+        loadPayload(data, false);
+        if (data.results_released) {
+          notify('Results are out! Your report card is ready.', 'success');
+        } else {
+          notify('Still waiting for your instructor to end the test.', 'info');
+        }
+      }
+    } catch {
+      notify('Could not check status right now.', 'error');
+    } finally {
+      setCheckingRelease(false);
+    }
   };
 
   const currentQ = questions[currentIndex];
@@ -720,6 +745,8 @@ export const StudentPortal: React.FC<Props> = ({
           ? 'max-w-[1440px]'
           : screen === 'exam'
           ? 'max-w-6xl'
+          : screen === 'result' && resultsReleased
+          ? 'max-w-4xl'
           : 'max-w-2xl'
       )}
     >
@@ -1392,126 +1419,89 @@ export const StudentPortal: React.FC<Props> = ({
           </motion.div>
         )}
 
-        {/* 4. RESULTS SCREEN */}
-        {screen === 'result' && attempt && (
+        {/* 4. RESULTS / REPORT CARD SCREEN */}
+        {screen === 'result' && attempt && quiz && (
           <motion.div
             key="result"
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
           >
-            <Card className="tilt-card">
-              <div className="mb-5 text-center">
-                <LazyThreeWrapper
-                  fallback={
-                    <ResultBadgeFallback
-                      pct={Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}
-                    />
-                  }
-                >
-                  <ResultBadge3D
-                    pct={Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}
-                    locked={attempt.status === 'locked'}
-                  />
-                </LazyThreeWrapper>
+            {resultsReleased && reportCard ? (
+              <Card className="p-6 sm:p-7">
+                <ReportCardView
+                  attempt={attempt}
+                  quiz={quiz}
+                  questions={questions}
+                  report={reportCard}
+                />
+                <div className="mt-6 border-t border-hairline pt-4">
+                  <Button variant="ghost" size="lg" onClick={resetToJoin}>
+                    Back to Student Portal
+                  </Button>
+                </div>
+              </Card>
+            ) : (
+              <Card className="p-7 text-center sm:p-8">
+                <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-hairline bg-surface-low text-primary">
+                  {attempt.status === 'locked' ? (
+                    <Lock className="h-7 w-7 text-error" />
+                  ) : (
+                    <CheckCircle2 className="h-7 w-7 text-success" />
+                  )}
+                </div>
+
                 {attempt.status === 'locked' ? (
-                  <Badge variant="danger" className="mb-2">
+                  <Badge variant="danger" className="mb-3">
                     <Lock className="h-3.5 w-3.5" /> Exam Locked
                   </Badge>
-                ) : attempt.violation_count === 0 ? (
-                  <Badge variant="live" className="mb-2">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Verified Clean Attempt
-                  </Badge>
                 ) : (
-                  <Badge variant="draft" className="mb-2">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Flagged ({attempt.violation_count}{' '}
-                    Strikes)
+                  <Badge variant="live" className="mb-3">
+                    <Clock className="h-3.5 w-3.5" /> Results Pending Release
                   </Badge>
                 )}
+
                 <h2 className="font-display text-2xl font-extrabold text-fg">
-                  {attempt.status === 'locked' ? 'Session Terminated' : 'Exam Submitted!'}
+                  {attempt.status === 'locked' ? 'Session Terminated' : 'Submission Recorded!'}
                 </h2>
-                <p className="mt-1 text-sm text-muted">
-                  {attempt.student_name} ({attempt.student_id})
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted">
+                  {attempt.status === 'locked'
+                    ? 'Your attempt was locked due to anti-cheat violations. Your report card and answers will be unlocked once your instructor ends the test.'
+                    : 'Your responses have been saved securely. Answers, speed & accuracy analysis, and your downloadable PDF report card will unlock as soon as your instructor ends the test.'}
                 </p>
-              </div>
 
-              <div className="mb-5 grid grid-cols-3 gap-3">
-                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
-                  <span className="block text-[11px] uppercase text-muted">Score</span>
-                  <span className="font-mono text-lg font-extrabold text-fg">
-                    {attempt.score ?? 0}/{attempt.max_score}
-                  </span>
+                <div className="mx-auto my-6 max-w-md rounded-xl border border-hairline bg-surface-low p-4 text-left text-xs space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-muted">Student</span>
+                    <strong className="text-fg">{attempt.student_name}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">Room Code</span>
+                    <strong className="font-mono text-primary">{quiz.join_code}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">ID</span>
+                    <strong className="font-mono text-fg">{attempt.student_id}</strong>
+                  </div>
+                  <p className="border-t border-hairline pt-2 text-[11px] text-muted">
+                    You can close this page and log back in later with the <strong>same room code and credentials</strong> to view and download your PDF report card.
+                  </p>
                 </div>
-                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
-                  <span className="block text-[11px] uppercase text-muted">Accuracy</span>
-                  <span className="font-mono text-lg font-extrabold text-secondary">
-                    {Math.round(((attempt.score ?? 0) / Math.max(1, attempt.max_score)) * 100)}%
-                  </span>
-                </div>
-                <div className="rounded-xl border border-hairline bg-surface-low p-3 text-center">
-                  <span className="block text-[11px] uppercase text-muted">Violations</span>
-                  <span className="font-mono text-lg font-extrabold text-error">
-                    {attempt.violation_count}
-                  </span>
-                </div>
-              </div>
 
-              {attempt.status === 'locked' && (
-                <div className="mb-5 rounded-xl border border-error/40 bg-error-container p-3.5 text-xs text-error-text">
-                  <strong>Exam Locked by Anti-Cheat System:</strong> You exceeded the maximum
-                  allowed violations. Contact your instructor if needed.
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+                  <Button
+                    onClick={checkIfResultsReleased}
+                    disabled={checkingRelease}
+                    className="sm:w-auto sm:min-w-[220px]"
+                  >
+                    <Clock className="h-4 w-4" />
+                    {checkingRelease ? 'Checking...' : 'Check If Results Released'}
+                  </Button>
+                  <Button variant="ghost" onClick={resetToJoin} className="sm:w-auto">
+                    Back to Login
+                  </Button>
                 </div>
-              )}
-
-              <div className="mb-6 space-y-3">
-                {questions.map((q, idx) => {
-                  const yourAns =
-                    q.selected_index !== null && q.selected_index !== undefined
-                      ? q.options[q.selected_index]
-                      : 'No answer';
-                  const corrAns =
-                    q.correct_index !== undefined ? q.options[q.correct_index] : '';
-                  return (
-                    <div
-                      key={q.id}
-                      className={cn(
-                        'rounded-xl border border-hairline bg-surface-low p-3.5 border-l-4',
-                        q.is_correct ? 'border-l-success' : 'border-l-error'
-                      )}
-                    >
-                      <div className="mb-1.5 flex items-start justify-between gap-2 text-sm font-bold text-fg">
-                        <span>
-                          Q{idx + 1}. {q.prompt}
-                        </span>
-                        {q.is_correct ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
-                        ) : (
-                          <XCircle className="h-4 w-4 shrink-0 text-error" />
-                        )}
-                      </div>
-                      <p
-                        className={cn(
-                          'text-xs',
-                          q.is_correct ? 'text-success' : 'text-error'
-                        )}
-                      >
-                        Your answer: {yourAns}
-                      </p>
-                      {!q.is_correct && corrAns && (
-                        <p className="text-xs text-success">Correct answer: {corrAns}</p>
-                      )}
-                      {q.explanation && (
-                        <p className="mt-1 text-xs text-muted">{q.explanation}</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <Button variant="ghost" size="lg" onClick={resetToJoin}>
-                Back to Home
-              </Button>
-            </Card>
+              </Card>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

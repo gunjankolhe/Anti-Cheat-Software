@@ -45,6 +45,7 @@ export interface Question {
   explanation?: string;
   selected_index?: number | null;
   is_correct?: boolean;
+  response_seconds?: number;
 }
 
 export interface ViolationLog {
@@ -84,8 +85,35 @@ export interface AttemptInfo {
   violation_timeline?: ViolationLog[];
 }
 
+export interface ReportCardData {
+  generated_at: string;
+  total_questions: number;
+  answered_count: number;
+  correct_count: number;
+  wrong_count: number;
+  unanswered_count: number;
+  score: number;
+  max_score: number;
+  accuracy_pct: number;
+  elapsed_seconds: number;
+  avg_seconds_per_question: number;
+  questions_per_minute: number;
+  fastest_question_seconds: number;
+  slowest_question_seconds: number;
+  class_avg_score: number;
+  class_avg_accuracy: number;
+  rank: number;
+  total_students: number;
+  risk_score: number;
+  risk_tier: 'Clean' | 'Low Risk' | 'Moderate Risk' | 'High Risk';
+  violation_count: number;
+  violations: ViolationLog[];
+}
+
 export interface StudentAttemptPayload {
   session_token: string;
+  results_released?: boolean;
+  report_card?: ReportCardData | null;
   attempt: AttemptInfo;
   quiz: Quiz;
   questions: Question[];

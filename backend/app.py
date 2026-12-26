@@ -1090,6 +1090,29 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 })
             return
 
+        # Instructor / Super Admin: individual student report card
+        if path.startswith("/api/instructor/attempts/") and path.endswith("/report-card"):
+            user = self.require_auth()
+            if not user:
+                return
+            try:
+                attempt_id = int(path.split("/")[4])
+            except Exception:
+                self.send_json({"error": "Invalid attempt ID"}, status=400)
+                return
+            with db.DB_LOCK:
+                cur = db.get_cursor()
+                attempt = cur.execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
+                if not attempt:
+                    self.send_json({"error": "Attempt not found"}, status=404)
+                    return
+                quiz = self.can_access_quiz(cur, user, int(attempt["quiz_id"]))
+                if not quiz:
+                    self.send_json({"error": "Attempt not found"}, status=404)
+                    return
+                self.send_json(self._build_student_attempt_payload(cur, attempt, quiz, force_release=True))
+            return
+
         # Instructor / Super Admin: export CSV results
         if path.startswith("/api/instructor/quizzes/") and path.endswith("/export"):
             user = self.require_auth()
@@ -1352,17 +1375,6 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 if quiz["status"] == "draft":
                     self.send_json({"error": "This quiz has not been started by the instructor yet."}, status=403)
                     return
-                if quiz["status"] == "ended":
-                    self.send_json({"error": "This quiz session has already ended."}, status=403)
-                    return
-
-                questions = cur.execute(
-                    "SELECT * FROM questions WHERE quiz_id = ? ORDER BY order_index ASC, id ASC",
-                    (quiz["id"],),
-                ).fetchall()
-                if not questions:
-                    self.send_json({"error": "This quiz has no questions yet."}, status=400)
-                    return
 
                 existing = cur.execute(
                     "SELECT * FROM attempts WHERE quiz_id = ? AND LOWER(student_id) = LOWER(?)",
@@ -1370,9 +1382,17 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 ).fetchone()
 
                 if existing:
+                    # Allow students to re-login with the same credentials after quiz ends to view & download their report card
+                    if quiz["status"] == "ended":
+                        if existing["status"] == "in_progress":
+                            finalize_attempt(cur, existing["id"], "submitted")
+                            existing = cur.execute("SELECT * FROM attempts WHERE id = ?", (existing["id"],)).fetchone()
+                            db.commit()
+                        self.send_json(self._build_student_attempt_payload(cur, existing, quiz))
+                        return
                     if existing["status"] == "locked":
                         self.send_json(
-                            {"error": "Your exam is LOCKED due to anti-cheat violations. Ask your instructor to unlock it."},
+                            {"error": "Your exam is LOCKED due to anti-cheat violations. Results will be available once your instructor ends the test."},
                             status=403,
                         )
                         return
@@ -1404,6 +1424,18 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                     existing = cur.execute("SELECT * FROM attempts WHERE id = ?", (existing["id"],)).fetchone()
                     db.commit()
                     self.send_json(self._build_student_attempt_payload(cur, existing, quiz))
+                    return
+
+                if quiz["status"] == "ended":
+                    self.send_json({"error": "This quiz session has already ended."}, status=403)
+                    return
+
+                questions = cur.execute(
+                    "SELECT * FROM questions WHERE quiz_id = ? ORDER BY order_index ASC, id ASC",
+                    (quiz["id"],),
+                ).fetchall()
+                if not questions:
+                    self.send_json({"error": "This quiz has no questions yet."}, status=400)
                     return
 
                 q_ids = [q["id"] for q in questions]
@@ -1955,7 +1987,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
 
         self.send_json({"error": "API endpoint not found"}, status=404)
 
-    def _build_student_attempt_payload(self, cur, attempt: dict, quiz: dict) -> dict:
+    def _build_student_attempt_payload(self, cur, attempt: dict, quiz: dict, force_release: bool = False) -> dict:
         q_order = json.loads(attempt["question_order_json"])
         option_maps = json.loads(attempt["option_maps_json"])
         questions_rows = cur.execute(
@@ -1964,13 +1996,19 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
         q_by_id = {q["id"]: q for q in questions_rows}
 
         answers_rows = cur.execute(
-            "SELECT question_id, selected_index, is_correct FROM answers WHERE attempt_id = ?",
+            "SELECT question_id, selected_index, is_correct, response_seconds FROM answers WHERE attempt_id = ?",
             (attempt["id"],),
         ).fetchall()
         ans_by_qid = {a["question_id"]: dict(a) for a in answers_rows}
 
-        is_finished = attempt["status"] in ("submitted", "locked")
+        # Answers & report card are released ONLY after instructor ends the quiz (or instructor explicitly views report card)
+        results_released = bool(force_release or quiz["status"] == "ended")
         questions_out = []
+        correct_count = 0
+        wrong_count = 0
+        unanswered_count = 0
+        response_times: list[int] = []
+
         for qid in q_order:
             q = q_by_id.get(qid)
             if not q:
@@ -1979,26 +2017,107 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
             opt_map = option_maps.get(str(qid), list(range(len(raw_opts))))
             shuffled_opts = [raw_opts[i] for i in opt_map]
 
+            ans_row = ans_by_qid.get(qid)
             q_item = {
                 "id": q["id"],
                 "prompt": q["prompt"],
                 "options": shuffled_opts,
                 "points": q["points"],
-                "selected_index": ans_by_qid[qid]["selected_index"] if qid in ans_by_qid else None,
+                "selected_index": ans_row["selected_index"] if ans_row else None,
             }
-            if is_finished:
+            if results_released:
                 q_item["correct_index"] = opt_map.index(int(q["correct_index"]))
                 q_item["explanation"] = q["explanation"]
-                q_item["is_correct"] = bool(ans_by_qid[qid]["is_correct"]) if qid in ans_by_qid else False
+                is_corr = bool(ans_row["is_correct"]) if ans_row else False
+                q_item["is_correct"] = is_corr
+                r_sec = int(ans_row.get("response_seconds") or 0) if ans_row else 0
+                q_item["response_seconds"] = r_sec
+                if ans_row:
+                    if is_corr:
+                        correct_count += 1
+                    else:
+                        wrong_count += 1
+                    if r_sec > 0:
+                        response_times.append(r_sec)
+                else:
+                    unanswered_count += 1
             questions_out.append(q_item)
 
         now_ts = utc_now_ts()
         limit_sec = int(quiz["time_limit_minutes"]) * 60
-        elapsed = max(0, int(now_ts - float(attempt["started_at"])))
-        remaining_seconds = max(0, limit_sec - elapsed)
+        elapsed = max(0, int((attempt.get("submitted_at") or now_ts) - float(attempt["started_at"])))
+        remaining_seconds = max(0, limit_sec - max(0, int(now_ts - float(attempt["started_at"]))))
+
+        report_card = None
+        if results_released:
+            total_q = len(questions_out)
+            answered_count = correct_count + wrong_count
+            score_val = int(attempt["score"] or 0)
+            max_score_val = int(attempt["max_score"] or 0)
+            accuracy_pct = round((score_val / max_score_val) * 100, 1) if max_score_val > 0 else 0.0
+            avg_sec = round(sum(response_times) / len(response_times), 1) if response_times else (
+                round(elapsed / answered_count, 1) if answered_count > 0 else 0.0
+            )
+            qpm = round((answered_count / max(elapsed, 1)) * 60, 2) if answered_count > 0 else 0.0
+            fastest_sec = min(response_times) if response_times else 0
+            slowest_sec = max(response_times) if response_times else 0
+
+            # Class comparison & rank
+            all_atts = cur.execute(
+                "SELECT id, score, max_score FROM attempts WHERE quiz_id = ? ORDER BY score DESC, started_at ASC",
+                (quiz["id"],),
+            ).fetchall()
+            total_students = len(all_atts)
+            rank = 1
+            for idx, row in enumerate(all_atts, start=1):
+                if int(row["id"]) == int(attempt["id"]):
+                    rank = idx
+                    break
+            class_avg_score = round(sum(int(r["score"] or 0) for r in all_atts) / total_students, 1) if total_students else 0.0
+            class_avg_acc = round(
+                sum(((int(r["score"] or 0) / int(r["max_score"])) * 100) if int(r["max_score"] or 0) > 0 else 0 for r in all_atts)
+                / total_students,
+                1,
+            ) if total_students else 0.0
+
+            att_violations = cur.execute(
+                "SELECT id, event_type, severity, details, created_at FROM violations WHERE attempt_id = ? ORDER BY id ASC",
+                (attempt["id"],),
+            ).fetchall()
+            v_list = [dict(v) for v in att_violations]
+            for v in v_list:
+                v["weight"] = RISK_WEIGHTS.get(str(v.get("event_type", "")), 15)
+            risk_score, risk_tier = compute_risk_score(v_list, attempt["status"])
+
+            report_card = {
+                "generated_at": utc_now_iso(),
+                "total_questions": total_q,
+                "answered_count": answered_count,
+                "correct_count": correct_count,
+                "wrong_count": wrong_count,
+                "unanswered_count": unanswered_count,
+                "score": score_val,
+                "max_score": max_score_val,
+                "accuracy_pct": accuracy_pct,
+                "elapsed_seconds": elapsed,
+                "avg_seconds_per_question": avg_sec,
+                "questions_per_minute": qpm,
+                "fastest_question_seconds": fastest_sec,
+                "slowest_question_seconds": slowest_sec,
+                "class_avg_score": class_avg_score,
+                "class_avg_accuracy": class_avg_acc,
+                "rank": rank,
+                "total_students": total_students,
+                "risk_score": risk_score,
+                "risk_tier": risk_tier,
+                "violation_count": int(attempt["violation_count"] or 0),
+                "violations": v_list,
+            }
 
         return {
             "session_token": attempt["session_token"],
+            "results_released": results_released,
+            "report_card": report_card,
             "attempt": {
                 "id": attempt["id"],
                 "student_name": attempt["student_name"],
@@ -2008,7 +2127,7 @@ class QuizRequestHandler(BaseHTTPRequestHandler):
                 "roll_no": attempt.get("roll_no", ""),
                 "avatar_data": attempt.get("avatar_data", ""),
                 "status": attempt["status"],
-                "score": attempt["score"] if is_finished else None,
+                "score": attempt["score"] if results_released else None,
                 "max_score": attempt["max_score"],
                 "violation_count": attempt["violation_count"],
                 "current_question_index": attempt["current_question_index"],
